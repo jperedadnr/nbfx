@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.ide.editor.xml.processor.lex;
 import org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor;
 
+import org.netbeans.api.nbfx.editor.FoldRegion;
 import org.netbeans.api.nbfx.editor.LineDecoration;
 import org.netbeans.api.nbfx.editor.TokenCategory;
 import org.netbeans.api.nbfx.editor.SourceContext;
@@ -90,6 +91,11 @@ public class XmlLexDecorationProcessor extends BaseLexDecorationProcessor {
     @Override
     protected void onInvalidated() {
         tagEntries = null;
+    }
+
+    @Override
+    protected List<FoldRegion> detectFoldRegions() {
+        return XmlFoldDetector.detect(context);
     }
 
     @Override

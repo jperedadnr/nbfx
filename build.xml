@@ -196,6 +196,45 @@
         </sequential>
     </macrodef>
 
+    <!-- The same layout from a locally built OpenJFX SDK (-Dnbfx.javafx.sdk.dir=<jfx>/build/sdk, or
+         in nbfx-local.properties): for trying an unreleased JavaFX change in nbfx. Copies what
+         differs on every run, so a rebuilt SDK jar reaches libs.javafx with the next `ant javafx-fetch`;
+         the stamp is reset, so dropping the property unpacks the pinned SDK again. -->
+    <macrodef name="nbfx-javafx-local">
+        <attribute name="sdk"/>
+        <attribute name="dest"/>
+        <attribute name="stamp"/>
+        <sequential>
+            <fail message="nbfx.javafx.sdk.dir=@{sdk} is not a JavaFX SDK (no lib/javafx.graphics.jar)">
+                <condition><not><available file="@{sdk}/lib/javafx.graphics.jar"/></not></condition>
+            </fail>
+            <!-- by content, not by date: the files of the pinned SDK are touched when unpacked, so
+                 they can be newer than a local build that differs from them -->
+            <copy todir="@{dest}/modules/ext" overwrite="true">
+                <fileset dir="@{sdk}/lib" includes="javafx.base.jar,javafx.controls.jar,javafx.fxml.jar,javafx.graphics.jar,jfx.incubator.input.jar,jfx.incubator.richtext.jar">
+                    <different targetdir="@{dest}/modules/ext" ignoreFileTimes="true"/>
+                </fileset>
+            </copy>
+            <copy todir="@{dest}/modules/lib" overwrite="true">
+                <fileset dir="@{sdk}" includes="lib/*.dylib,lib/*.so,bin/*.dll"
+                         excludes="**/*jfxwebkit*,**/*jfxmedia*,**/*gstreamer*,**/*glib-lite*,**/*fxplugins*,**/*avplugin*">
+                    <different targetdir="@{dest}/modules/lib" ignoreFileTimes="true">
+                        <flattenmapper/>
+                    </different>
+                </fileset>
+                <flattenmapper/>
+            </copy>
+            <!-- the test distribution keeps its own copy of each jar and refuses to replace one
+                 that differs: drop the copies, the next test run takes the new jars -->
+            <delete quiet="true">
+                <fileset dir="${nbfx.sub.dir}/nbbuild/build/testdist/extralibs" erroronmissingdir="false"
+                         includes="javafx.*.jar,jfx.incubator.*.jar"/>
+            </delete>
+            <echo file="@{stamp}" message="local @{sdk}"/>
+            <echo message="[nbfx] JavaFX from the local SDK @{sdk} -> @{dest}"/>
+        </sequential>
+    </macrodef>
+
     <!-- ======================================================================== -->
     <!-- submodule                                                                -->
     <!-- ======================================================================== -->
@@ -572,7 +611,9 @@ nbfx-tests
               message="No JavaFX SDK for ${os.name}/${os.arch}; pass -Dnbfx.javafx.platform=&lt;id&gt; (ids in ${nbfx.javafx.module}/javafx-sdk.properties)"/>
         <mkdir dir="${nbfx.build.dir}"/>
         <nbfx-javafx-unpack platform="${nbfx.javafx.platform}" dest="${nbfx.javafx.module}/release"
-                            stamp="${nbfx.build.dir}/javafx-sdk.stamp"/>
+                            stamp="${nbfx.build.dir}/javafx-sdk.stamp" unless:set="nbfx.javafx.sdk.dir"/>
+        <nbfx-javafx-local sdk="${nbfx.javafx.sdk.dir}" dest="${nbfx.javafx.module}/release"
+                           stamp="${nbfx.build.dir}/javafx-sdk.stamp" if:set="nbfx.javafx.sdk.dir"/>
         <!-- the harness copies release/ into the cluster but never deletes from it, so a built
              cluster would keep the natives and licence texts of another platform (or of the old
              lib/amd64, lib/amd64/linux layout): mirror the two dirs that only libs.javafx fills -->
@@ -580,6 +621,26 @@ nbfx-tests
         <sync todir="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/modules/lib" if:set="nbfx.javafx.cluster.built">
             <fileset dir="${nbfx.javafx.module}/release/modules/lib"/>
         </sync>
+        <!-- the jars reach the cluster when libs.javafx is built, which `ant run` and `ant module`
+             do not do: with a local SDK, rebuilt between runs, take what differs right away -->
+        <sequential if:set="nbfx.javafx.sdk.dir">
+            <copy todir="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/modules/ext" overwrite="true" if:set="nbfx.javafx.cluster.built">
+                <fileset dir="${nbfx.javafx.module}/release/modules/ext" includes="*.jar">
+                    <different targetdir="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/modules/ext" ignoreFileTimes="true"/>
+                </fileset>
+            </copy>
+            <!-- the platform caches the classes of every module jar in the user dir and trusts the
+                 cache while the cluster's .lastModified is older than it: without this the IDE
+                 keeps running the classes of the jar that was replaced -->
+            <local name="nbfx.javafx.cluster.stamped"/>
+            <uptodate property="nbfx.javafx.cluster.stamped"
+                      targetfile="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/.lastModified">
+                <srcfiles dir="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/modules/ext" includes="*.jar" erroronmissingdir="false"/>
+            </uptodate>
+            <sequential unless:set="nbfx.javafx.cluster.stamped" if:set="nbfx.javafx.cluster.built">
+                <touch file="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/.lastModified"/>
+            </sequential>
+        </sequential>
         <sync todir="${nbfx.sub.dir}/nbbuild/netbeans/nbfx-libs/legal/javafx" if:set="nbfx.javafx.cluster.built">
             <fileset dir="${nbfx.javafx.module}/release/legal/javafx"/>
         </sync>

@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.netbeans.api.nbfx.editor.FoldRegion;
 import org.netbeans.api.nbfx.editor.LineDecoration;
 import org.netbeans.api.nbfx.editor.TokenCategory;
 import org.netbeans.api.nbfx.editor.SourceContext;
@@ -101,6 +102,10 @@ public class JavaLexDecorationProcessor extends BaseLexDecorationProcessor {
         return results;
     }
 
+    @Override
+    protected List<FoldRegion> detectFoldRegions() {
+        return JavaFoldDetector.detect(context);
+    }
 
     @Override
     public List<TextPosResult> findBraceMatchResults(TextPos caret) {

@@ -59,6 +59,8 @@ org.netbeans.api.nbfx.editor.EditorSettings
 org.netbeans.api.nbfx.editor.ElementIcons
 org.netbeans.api.nbfx.editor.FileIconProvider
 org.netbeans.api.nbfx.editor.FileTypes
+org.netbeans.api.nbfx.editor.FoldAction
+org.netbeans.api.nbfx.editor.FoldRegion
 org.netbeans.api.nbfx.editor.HyperlinkProvider
 org.netbeans.api.nbfx.editor.InMemorySourceFactory
 org.netbeans.api.nbfx.editor.LineBand

@@ -408,6 +408,16 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * Collapses or expands code folds of this view (View ▸ Collapse Fold...). The default
+     * implementation does nothing.
+     *
+     * @return whether anything was collapsed or expanded
+     */
+    default boolean runFoldAction(FoldAction action) {
+        return false;
+    }
+
+    /**
      * Marks blocks of whole lines with {@code bands}, replacing those set before; an empty list
      * removes them. The bands belong to this view of the document, follow its scrolling and its
      * text as it is edited, and are styled by their style classes, as descendants of

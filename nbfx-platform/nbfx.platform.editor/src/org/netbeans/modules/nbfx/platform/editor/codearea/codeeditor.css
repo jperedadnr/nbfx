@@ -122,6 +122,31 @@
     -fx-background-color: -nbfx-editor-readonly-gutter;
 }
 
+/* Code folding: the control's own gutter of toggles, between the line numbers and the text,
+   coloured as the line numbers so that the two read as one gutter, and the mark it draws after
+   the first line of a collapsed fold */
+.code-editor > .code-area-wrapper > .code-area > .vflow > .fold-gutter {
+    -fx-background-color: -nbfx-editor-gutter;
+    -fx-pref-width: 1.1em;
+}
+.code-editor:readonly > .code-area-wrapper > .code-area > .vflow > .fold-gutter {
+    -fx-background-color: -nbfx-editor-readonly-gutter;
+}
+.code-editor > .code-area-wrapper > .code-area > .vflow > .fold-gutter > .fold-toggle-outer {
+    -fx-cursor: hand;
+}
+.code-editor > .code-area-wrapper > .code-area > .vflow > .fold-gutter > .fold-toggle-outer > .fold-toggle {
+    -fx-background-color: -nbfx-editor-fg;
+    -fx-opacity: 0.45;
+}
+.code-editor > .code-area-wrapper > .code-area > .vflow > .fold-gutter > .fold-toggle-outer:hover > .fold-toggle {
+    -fx-opacity: 1;
+}
+.code-editor > .code-area-wrapper > .code-area .fold-decoration {
+    -fx-fill: -nbfx-editor-fg;
+    -fx-opacity: 0.6;
+}
+
 .code-editor > .code-area-wrapper > .code-area > .vflow > .left-side > .line-number-decorator,
 .code-editor > .code-area-wrapper > .code-area > .vflow > .right-side > .line-number-decorator {
     -fx-padding: 0 5 0 0;

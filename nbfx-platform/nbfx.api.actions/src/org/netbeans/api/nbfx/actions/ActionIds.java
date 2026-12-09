@@ -74,6 +74,18 @@ public final class ActionIds {
     /** Searches for the active editor's selection, or the identifier at its caret (Edit menu). */
     public static final String FIND_SELECTION = "findSelection";
 
+    /** Collapses the code fold at the active editor's caret (View menu). */
+    public static final String COLLAPSE_FOLD = "collapseFold";
+
+    /** Expands the code fold at the active editor's caret (View menu). */
+    public static final String EXPAND_FOLD = "expandFold";
+
+    /** Collapses every code fold of the active editor (View menu). */
+    public static final String COLLAPSE_ALL_FOLDS = "collapseAllFolds";
+
+    /** Expands every code fold of the active editor (View menu). */
+    public static final String EXPAND_ALL_FOLDS = "expandAllFolds";
+
     /** Edit &#9656; Replace...: shows the editor's Find and Replace bars. */
     public static final String REPLACE = "replace";
 

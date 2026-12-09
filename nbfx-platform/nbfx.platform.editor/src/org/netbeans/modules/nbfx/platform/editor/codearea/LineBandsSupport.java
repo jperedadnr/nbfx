@@ -47,8 +47,11 @@ final class LineBandsSupport {
 
     /** The height of a band of no lines: a rule where lines are missing. */
     private static final double RULE_HEIGHT = 2;
-    /** What the rich text area has its line numbers in, on the left of the text or on its right. */
-    private static final List<String> GUTTERS = List.of(".left-side", ".right-side");
+    /**
+     * What the rich text area has beside the text: its line numbers, on the left or on the right,
+     * and the fold toggles, always on the left.
+     */
+    private static final List<String> GUTTERS = List.of(".left-side", ".right-side", ".fold-gutter");
     /** How many pulses a scroll asked for before the area is laid out is tried again. */
     private static final int LAYOUT_RETRIES = 3;
     /** How many pulses after a scroll the top line is measured again. */

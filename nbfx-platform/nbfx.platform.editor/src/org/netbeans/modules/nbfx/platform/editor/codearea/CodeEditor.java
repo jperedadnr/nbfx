@@ -23,6 +23,7 @@ import java.util.List;
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
+import org.netbeans.api.nbfx.editor.FoldAction;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsBar;
 import org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchSupport;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsSupport;
@@ -96,6 +97,8 @@ public class CodeEditor implements EditorDocument {
     private final LineHighlightSupport lineHighlight;
     private final LineBandsSupport lineBands;
     private final BreadcrumbsSupport breadcrumbs;
+    /** The folds of this view. Package-private for tests. */
+    final FoldingSupport folding;
     /** Find in this view; {@code null} for a preview. Package-private for tests. */
     final SearchSupport search;
     private EditorSettings editorSettings;
@@ -148,13 +151,14 @@ public class CodeEditor implements EditorDocument {
         this.buffer = Objects.requireNonNull(buffer);
         this.preview = preview;
         FileObject fo = buffer.fileObject;
-        CodeTextModel model = buffer.model;
+        FoldingCodeTextModel model = buffer.model;
         BaseSyntaxDecorator decorator = buffer.decorator;
 
         codeArea = new CodeArea(model);
         codeArea.setTabSize(4);
         codeArea.setWrapText(false);
         codeArea.setHighlightCurrentParagraph(true);
+        codeArea.setFoldingEnabled(true);
         WordSelectionSupport.install(codeArea);
 
         lineHighlight = new LineHighlightSupport(codeArea);
@@ -280,6 +284,11 @@ public class CodeEditor implements EditorDocument {
             subscription = subscription.and(AnnotationSupport.install(fo, model, lineDecorator, this::refreshLineDecorator));
         }
 
+        // Code folding: the control's own, with the caret kept in sight, the menu's actions and
+        // the collapsed folds remembered (not for a preview, which is never the user's view)
+        folding = new FoldingSupport(codeArea, buffer.model, fo, !preview);
+        folding.install();
+
         buffer.attach(this);
     }
 
@@ -355,6 +364,7 @@ public class CodeEditor implements EditorDocument {
         if (search != null) {
             search.dispose();
         }
+        folding.dispose();
         lineHighlight.dispose();
         lineBands.dispose();
         buffer.model.removeListener(styleListener);
@@ -585,6 +595,11 @@ public class CodeEditor implements EditorDocument {
         if (search != null) {
             search.findSelection();
         }
+    }
+
+    @Override
+    public boolean runFoldAction(FoldAction action) {
+        return folding.run(action);
     }
 
     @Override

@@ -23,6 +23,7 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.editor.FoldAction;
 
 import java.util.Collection;
 import java.util.List;
@@ -70,7 +71,11 @@ public class EditorCommandsProvider implements CommandsProvider {
                 new ReplaceCommand(activeDocument),
                 new FindNextCommand(activeDocument),
                 new FindPreviousCommand(activeDocument),
-                new FindSelectionCommand(activeDocument));
+                new FindSelectionCommand(activeDocument),
+                new FoldCommand(FoldAction.COLLAPSE_FOLD, activeDocument),
+                new FoldCommand(FoldAction.EXPAND_FOLD, activeDocument),
+                new FoldCommand(FoldAction.COLLAPSE_ALL, activeDocument),
+                new FoldCommand(FoldAction.EXPAND_ALL, activeDocument));
     }
 
     @Override
@@ -90,7 +95,10 @@ public class EditorCommandsProvider implements CommandsProvider {
             case ActionIds.FIND_NEXT -> new FindNextCommand(activeDocument);
             case ActionIds.FIND_PREVIOUS -> new FindPreviousCommand(activeDocument);
             case ActionIds.FIND_SELECTION -> new FindSelectionCommand(activeDocument);
-            default -> null;
+            default -> {
+                FoldAction fold = FoldCommand.actionOf(id);
+                yield fold == null ? null : new FoldCommand(fold, activeDocument);
+            }
         };
         return Optional.ofNullable(command);
     }

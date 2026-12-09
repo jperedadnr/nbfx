@@ -21,8 +21,12 @@ package org.netbeans.modules.nbfx.platform.menus;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_ALL_DOCUMENTS;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_DOCUMENT;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_OTHER_DOCUMENTS;
+import static org.netbeans.api.nbfx.actions.ActionIds.COLLAPSE_ALL_FOLDS;
+import static org.netbeans.api.nbfx.actions.ActionIds.COLLAPSE_FOLD;
 import static org.netbeans.api.nbfx.actions.ActionIds.COPY;
 import static org.netbeans.api.nbfx.actions.ActionIds.CUT;
+import static org.netbeans.api.nbfx.actions.ActionIds.EXPAND_ALL_FOLDS;
+import static org.netbeans.api.nbfx.actions.ActionIds.EXPAND_FOLD;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND_NEXT;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND_PREVIOUS;
@@ -73,6 +77,10 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = FIND_PREVIOUS, path = "Menus/Edit", position = 80)
 @ActionReference(id = FIND, path = "Menus/Edit", position = 90, separatorBefore = true)
 @ActionReference(id = REPLACE, path = "Menus/Edit", position = 100)
+@ActionReference(id = COLLAPSE_FOLD, path = "Menus/View", position = 40, separatorBefore = true)
+@ActionReference(id = EXPAND_FOLD, path = "Menus/View", position = 41)
+@ActionReference(id = COLLAPSE_ALL_FOLDS, path = "Menus/View", position = 42)
+@ActionReference(id = EXPAND_ALL_FOLDS, path = "Menus/View", position = 43)
 public final class Menus {
 
     /** Placeholder id for the Recent Projects submenu, which the window builds dynamically. */

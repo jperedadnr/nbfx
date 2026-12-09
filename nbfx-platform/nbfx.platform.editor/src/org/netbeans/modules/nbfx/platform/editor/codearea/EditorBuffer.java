@@ -99,7 +99,7 @@ final class EditorBuffer {
     }
 
     final FileObject fileObject;
-    final CodeTextModel model;
+    final FoldingCodeTextModel model;
     final BaseSyntaxDecorator decorator;
 
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified", false);
@@ -134,9 +134,10 @@ final class EditorBuffer {
     private EditorBuffer(FileObject fileObject) {
         this.fileObject = Objects.requireNonNull(fileObject);
         editable.set(fileObject.canWrite());
-        model = new CodeTextModel();
+        model = new FoldingCodeTextModel();
         decorator = SyntaxDecorators.forFile(fileObject);
         model.setDecorator(decorator);
+        model.setFoldSource(decorator);
 
         // line separator handling (detect on load, before the content is set)
         lineSeparator = new LineSeparatorSupport(fileObject, model);

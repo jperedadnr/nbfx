@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.ide.editor.css.processor.lex;
 import org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor;
 
+import org.netbeans.api.nbfx.editor.FoldRegion;
 import org.netbeans.api.nbfx.editor.LineDecoration;
 import org.netbeans.api.nbfx.editor.TokenCategory;
 import org.netbeans.api.nbfx.editor.SourceUtils;
@@ -100,6 +101,11 @@ public class CssLexDecorationProcessor extends BaseLexDecorationProcessor {
                 .filter(r -> word.equals(source.substring(r[0], r[1])))
                 .map(r -> TextPosResult.from(r[0], r[1], lineStarts, style))
                 .toList();
+    }
+
+    @Override
+    protected List<FoldRegion> detectFoldRegions() {
+        return CssFoldDetector.detect(context);
     }
 
     @Override

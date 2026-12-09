@@ -18,6 +18,7 @@
  */
 package org.netbeans.spi.nbfx.editor;
 
+import org.netbeans.api.nbfx.editor.FoldRegion;
 import org.netbeans.api.nbfx.editor.LineDecoration;
 import org.netbeans.api.nbfx.editor.SourceContext;
 import org.netbeans.api.nbfx.editor.TextPosResult;
@@ -45,6 +46,7 @@ public abstract class BaseLexDecorationProcessor {
     protected final SourceContext context;
 
     private List<List<LineDecoration>> cachedLines;
+    private List<FoldRegion> cachedFolds;
 
     protected BaseLexDecorationProcessor(SourceContext context) {
         this.context = Objects.requireNonNull(context);
@@ -67,6 +69,7 @@ public abstract class BaseLexDecorationProcessor {
         }
         context.setSource(newSource);
         cachedLines = null;
+        cachedFolds = null;
         onInvalidated();
     }
 
@@ -74,6 +77,7 @@ public abstract class BaseLexDecorationProcessor {
     public final void invalidate() {
         context.invalidate();
         cachedLines = null;
+        cachedFolds = null;
         onInvalidated();
     }
 
@@ -135,6 +139,33 @@ public abstract class BaseLexDecorationProcessor {
         if (cachedLines == null) {
             cachedLines = analyze();
         }
+    }
+
+    /**
+     * Returns the foldable regions of the source, {@link FoldRegion#normalize normalized}; detected
+     * on the first call after the source changed. Empty without a source.
+     */
+    public final List<FoldRegion> foldRegions() {
+        if (context.source() == null) {
+            return List.of();
+        }
+        if (cachedFolds == null) {
+            try {
+                cachedFolds = FoldRegion.normalize(detectFoldRegions());
+            } catch (RuntimeException ex) {
+                cachedFolds = List.of();
+            }
+        }
+        return cachedFolds;
+    }
+
+    /**
+     * Detects the foldable regions of the (non-null) source, in any order; none unless a language
+     * overrides it. It runs on the FX thread while the editor lays out, so it has to be a single
+     * cheap pass over the text or its tokens.
+     */
+    protected List<FoldRegion> detectFoldRegions() {
+        return List.of();
     }
 
     /** Tokenizes the full source and returns the text-style decorations grouped by line. */

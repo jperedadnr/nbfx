@@ -19,6 +19,7 @@
 package org.netbeans.spi.nbfx.editor;
 
 import org.netbeans.api.nbfx.editor.HyperlinkProvider;
+import org.netbeans.api.nbfx.editor.FoldRegion;
 import org.netbeans.api.nbfx.editor.LineDecoration;
 import org.netbeans.api.nbfx.editor.MarkedDecoration;
 import org.netbeans.api.nbfx.editor.TokenCategory;
@@ -148,6 +149,12 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
                 List.of(new LineDecoration(start, end, TokenCategory.HYPERLINK.style())), textStyles));
         linked.addAll(overlays);
         return linked;
+    }
+
+    /** The foldable regions of the model's current text; see {@link BaseLexDecorationProcessor#foldRegions()}. */
+    public List<FoldRegion> foldRegions(CodeTextModel model) {
+        ensureSource(model);
+        return lexProcessor.foldRegions();
     }
 
     /** Refreshes the cached source from the model when it was invalidated. */
