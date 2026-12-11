@@ -62,6 +62,9 @@ public class ProjectEditorScopeTest {
     private OpenProject project;
     private final ObservableList<EditorDocument> documents = FXCollections.observableArrayList();
     private final Closed closed = new Closed();
+    /** The steps asked to be run later, instead of by an FX thread there is none of here. */
+    private final List<Runnable> steps = new ArrayList<>();
+    private Registry registry;
 
     @Before
     public void setUp() throws IOException {
@@ -70,11 +73,15 @@ public class ProjectEditorScopeTest {
         source = projectRoot.createData("A.java");
         elsewhere = fs.getRoot().createFolder("other").createData("B.java");
         project = new OpenProject(projectRoot);
-        MockLookup.setInstances(new Registry(), new Context(), closed);
+        registry = new Registry();
+        MockLookup.setInstances(registry, new Context(), closed);
+        steps.clear();
+        ProjectEditorScope.later = steps::add;
     }
 
     @After
     public void tearDown() {
+        ProjectEditorScope.later = javafx.application.Platform::runLater;
         MockLookup.setInstances();
     }
 
@@ -123,6 +130,45 @@ public class ProjectEditorScopeTest {
 
         assertEquals(List.of(source), closed.files);
         assertEquals(List.of(history, diff), closed.documents);
+    }
+
+    @Test
+    public void aDocumentOnItsWayToATabAsItsProjectClosesIsClosedOnceItIsThere() {
+        Document editor = new Document(source, null);
+        documents.setAll(editor);
+
+        ProjectEditorScope.closeFiles(project.getPath());
+        assertEquals(1, steps.size());
+        // As closeProject goes on: the project is open no more, and owns nothing.
+        registry.projects.clear();
+        // Their tabs are attached now, after the project closed: a history and an editor of
+        // it, and a history of something else.
+        Document history = new Document(null, projectRoot);
+        Document late = new Document(source, null);
+        Document ofElsewhere = new Document(null, elsewhere);
+        documents.addAll(history, late, ofElsewhere);
+        closed.files.clear();
+        closed.documents.clear();
+        steps.remove(0).run();
+
+        assertEquals("the history of the project that got there late is closed", List.of(history), closed.documents);
+        assertEquals(List.of(source), closed.files);
+    }
+
+    @Test
+    public void whatIsOnItsWayAndOfAProjectStillOpenInsideTheOneClosedIsLeftOpen() throws IOException {
+        FileObject inner = projectRoot.createFolder("inner");
+        OpenProject nested = new OpenProject(inner);
+        registry.projects.add(nested);
+
+        ProjectEditorScope.closeFiles(project.getPath());
+        registry.projects.remove(project);
+        Document ofNested = new Document(null, inner);
+        Document ofClosed = new Document(null, projectRoot);
+        documents.addAll(ofNested, ofClosed);
+        steps.remove(0).run();
+
+        assertEquals(List.of(ofClosed), closed.documents);
     }
 
     /** The editor area: notes what it is asked to close. */
@@ -258,12 +304,21 @@ public class ProjectEditorScopeTest {
 
         @Override
         public OpenProject find(String path) {
-            return project.getPath().equals(path) ? project : null;
+            return projects.stream().filter(open -> open.getPath().equals(path)).findFirst().orElse(null);
         }
 
         @Override
         public OpenProject ownerOf(FileObject file) {
-            return file != null && (file == projectRoot || FileUtil.isParentOf(projectRoot, file)) ? project : null;
+            // Of the open project nearest above it: one inside another has its own files.
+            OpenProject owner = null;
+            for (OpenProject open : projects) {
+                FileObject root = open.getRoot();
+                if (file != null && (file.equals(root) || FileUtil.isParentOf(root, file))
+                        && (owner == null || FileUtil.isParentOf(owner.getRoot(), root))) {
+                    owner = open;
+                }
+            }
+            return owner;
         }
 
         @Override

@@ -204,6 +204,19 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * The marks of the text - its errors and warnings, the matches of its search, the occurrences
+     * of the identifier at the caret - all at once, and observable. They are of the text, not of
+     * the view: the views of the same file give the same. The default implementation returns
+     * {@link EditorMarks#none()}, for documents that are not code editors.
+     *
+     * @return the marks of the document, the same for its life
+     * @since 1.10
+     */
+    default EditorMarks getMarks() {
+        return EditorMarks.none();
+    }
+
+    /**
      * The side of the text this view has its gutter on - the line numbers, the marks of errors and
      * the annotations: {@link HPos#LEFT}, as editors have it, or {@link HPos#RIGHT}, as the left
      * one of two texts side by side may, to have it next to the other. Any other value is as
@@ -230,6 +243,22 @@ public interface EditorDocument extends Lookup.Provider {
      */
     default BooleanProperty showBreadcrumbsProperty() {
         return new SimpleBooleanProperty(this, "showBreadcrumbs", true);
+    }
+
+    /**
+     * Whether this view shows the strip of marks at its right edge - a mark for each error,
+     * warning, search match and occurrence among the {@linkplain #getMarks() marks} of the text,
+     * placed by where it is in the whole of it: {@code true}, as it starts, or {@code false} for
+     * a view that is part of something that shows the whole text its own way, as the two of a
+     * diff. A preview has no strip whatever this is. It is of this view alone: a
+     * {@linkplain #cloneDocument() clone} starts with {@code true}. The default implementation
+     * returns a property that nothing follows.
+     *
+     * @return the writable show-error-stripe property
+     * @since 1.11
+     */
+    default BooleanProperty showErrorStripeProperty() {
+        return new SimpleBooleanProperty(this, "showErrorStripe", true);
     }
 
     /**
@@ -415,6 +444,64 @@ public interface EditorDocument extends Lookup.Provider {
      */
     default boolean runFoldAction(FoldAction action) {
         return false;
+    }
+
+    /**
+     * Whether the matches of the search are highlighted in the text (Edit ▸ Toggle Highlight
+     * Search): set, it turns the highlight on or off, for this editor and those that share the
+     * setting. The default implementation is a property of its own that highlights nothing.
+     *
+     * @since 1.9
+     */
+    default BooleanProperty searchHighlightProperty() {
+        return new SimpleBooleanProperty(this, "searchHighlight", false);
+    }
+
+    /**
+     * Moves the lines of the selection - or the line of the caret - one indentation step to the
+     * left (Source ▸ Shift Left), as one edit. The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void shiftLeft() {
+    }
+
+    /**
+     * Moves the lines of the selection - or the line of the caret - one indentation step to the
+     * right (Source ▸ Shift Right), as one edit. The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void shiftRight() {
+    }
+
+    /**
+     * Whether the language of the document has a comment to put its lines in: what
+     * {@link #comment()} and {@link #uncomment()} need. {@code false} by default.
+     *
+     * @since 1.9
+     */
+    default boolean canComment() {
+        return false;
+    }
+
+    /**
+     * Makes comments of the lines of the selection - or of the line of the caret - as one edit
+     * (Source ▸ Comment). Nothing for a document that {@linkplain #canComment() has no comment}.
+     * The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void comment() {
+    }
+
+    /**
+     * Takes the comment off the lines of the selection - or the line of the caret - that are
+     * one, as one edit (Source ▸ Uncomment). The default implementation does nothing.
+     *
+     * @since 1.9
+     */
+    default void uncomment() {
     }
 
     /**

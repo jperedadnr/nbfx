@@ -33,8 +33,11 @@ import javafx.scene.layout.StackPane;
  * side or as a unified diff on the tab the last diff was left on, and has no buttons: who shows
  * it has its own for the next and the previous difference, and says the summary where it wants.
  * <p>
- * The sides are only shown: a side that is {@linkplain DiffSource#isEditable() edited} is
- * refused, as there is no tab here to save it with. Must be made and used on the JavaFX
+ * The left side is only shown. The right one may be {@linkplain DiffSource#isEditable() edited}:
+ * it is then typed in, and its blocks put back as on the left - each by the arrow beside it, all
+ * by {@link #revertAll()} - in an editor of its file, which shares what it holds with the other
+ * editors of the file. There is no tab here to save it with: it is for who shows the panel to
+ * have that file saved, as the editor tab of the file does. Must be made and used on the JavaFX
  * Application Thread, and {@linkplain #dispose() disposed of} with the view it is part of.
  */
 public final class DiffPanel {
@@ -44,6 +47,7 @@ public final class DiffPanel {
     private final ReadOnlyBooleanWrapper canNext = new ReadOnlyBooleanWrapper(this, "canNext");
     private final ReadOnlyBooleanWrapper canPrevious = new ReadOnlyBooleanWrapper(this, "canPrevious");
     private final ReadOnlyStringWrapper summary = new ReadOnlyStringWrapper(this, "summary", "");
+    private final ReadOnlyBooleanWrapper canRevertAll = new ReadOnlyBooleanWrapper(this, "canRevertAll");
     private DiffPane pane;
     /** What the diff shown is of, while one is shown. */
     private DiffPair shown;
@@ -71,12 +75,12 @@ public final class DiffPanel {
      * FX thread: {@link #summaryProperty()} says so until they are. A pair that is the one shown
      * already is left as it is, at the difference and the place it is scrolled to.
      *
-     * @throws IllegalArgumentException for a side that is edited
+     * @throws IllegalArgumentException for a left side that is edited
      */
     public void show(DiffPair pair) {
         Objects.requireNonNull(pair, "pair");
-        if (pair.left().isEditable() || pair.right().isEditable()) {
-            throw new IllegalArgumentException("a side shown here is not edited");
+        if (pair.left().isEditable()) {
+            throw new IllegalArgumentException("the left side shown here is not edited");
         }
         if (disposed || pane != null && pair.equals(shown)) {
             return;
@@ -90,7 +94,37 @@ public final class DiffPanel {
         canNext.bind(pane.nextButton().disableProperty().not());
         canPrevious.bind(pane.previousButton().disableProperty().not());
         summary.bind(pane.summaryProperty());
+        canRevertAll.bind(pane.revertAllButton().disableProperty().not());
         root.getChildren().add(pane);
+    }
+
+    /**
+     * Makes the right side the text of the left one, once the user said so, when the right side
+     * is edited here and the two differ; see {@link #canRevertAllProperty()}.
+     */
+    public void revertAll() {
+        if (pane != null && canRevertAll.get()) {
+            pane.revertAll();
+        }
+    }
+
+    /** Whether the right side is edited here and has blocks to put back as on the left. */
+    public ReadOnlyBooleanProperty canRevertAllProperty() {
+        return canRevertAll.getReadOnlyProperty();
+    }
+
+    /** The icon of what reverts all the blocks, for the button of who shows the panel; a new one each time. */
+    public static Node revertAllIcon() {
+        // Drawn by the style sheet of the diff, which a bar outside the panel does not have:
+        // brought with the icon.
+        StackPane icon = new StackPane(DiffIcons.revertAll());
+        icon.getStylesheets().add(Objects.requireNonNull(DiffPanel.class.getResource("diff.css")).toExternalForm());
+        return icon;
+    }
+
+    /** What the button that reverts all the blocks says of itself. */
+    public static String revertAllText() {
+        return org.openide.util.NbBundle.getMessage(DiffPanel.class, "Diff.revertAll");
     }
 
     /**
@@ -180,6 +214,8 @@ public final class DiffPanel {
         canPrevious.set(false);
         summary.unbind();
         summary.set("");
+        canRevertAll.unbind();
+        canRevertAll.set(false);
         shown = null;
         if (pane != null) {
             root.getChildren().remove(pane);

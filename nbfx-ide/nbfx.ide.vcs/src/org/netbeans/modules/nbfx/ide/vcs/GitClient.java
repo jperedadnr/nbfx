@@ -173,22 +173,39 @@ final class GitClient {
      * that commit. For {@code null} it is read from those in the index.
      * <p>
      * The attributes of a commit are asked with {@code git check-attr --source}, which git has
-     * since 2.40. An older one refuses the option, and that is taken as no attribute: the answer
-     * is then {@code working}, and a file git converts is read in the charset of the working
-     * tree, with its letters that are not ASCII wrong. Nothing tells of it.
+     * since 2.40. An older one - the git of Xcode was 2.39 for long - refuses the option: it is
+     * then asked for the attributes in the index, which every git knows. Those are the ones of
+     * the commit unless the attribute of the file was changed since: a file git converts is then
+     * read as converted all the same, and only one whose attribute came or went between that
+     * commit and the index is read in the wrong charset, as nothing better is known of it.
      *
      * @throws CancellationException when {@code cancelled} answered {@code true}
      */
     static Charset storedCharset(Path root, String path, Charset working, String revision,
             BooleanSupplier cancelled) {
-        Output attribute = run(root, Map.of("GIT_LITERAL_PATHSPECS", "1"), cancelled, "check-attr",
-                revision != null ? "--source=" + revision : "--cached", "-z", "working-tree-encoding", "--", path);
-        // "<path> NUL <attribute> NUL <value> NUL"; no commit yet, or a git that knows no
-        // "--source", is no attribute.
+        Output attribute = attribute(root, path, revision != null ? commitAttributes + revision : "--cached",
+                cancelled);
+        if (revision != null && attribute.exitCode() == UNKNOWN_OPTION) {
+            attribute = attribute(root, path, "--cached", cancelled);
+        }
+        // "<path> NUL <attribute> NUL <value> NUL"; no commit yet is no attribute.
         String[] fields = new String(attribute.output(), StandardCharsets.UTF_8).split("\u0000");
         boolean converted = attribute.exitCode() == 0 && fields.length == 3
                 && !List.of("unspecified", "unset", "set").contains(fields[2]);
         return converted ? StandardCharsets.UTF_8 : working;
+    }
+
+    /** What git ends with when it is given an option it does not know: its usage, and this. */
+    private static final int UNKNOWN_OPTION = 129;
+    /**
+     * The option of {@code check-attr} that names the commit whose attributes are asked for, up
+     * to the commit. Another one in tests, for a git that does not know it.
+     */
+    static String commitAttributes = "--source=";
+
+    private static Output attribute(Path root, String path, String from, BooleanSupplier cancelled) {
+        return run(root, Map.of("GIT_LITERAL_PATHSPECS", "1"), cancelled, "check-attr", from, "-z",
+                "working-tree-encoding", "--", path);
     }
 
     /** Creates a repository in {@code dir}, as {@code git init}. */

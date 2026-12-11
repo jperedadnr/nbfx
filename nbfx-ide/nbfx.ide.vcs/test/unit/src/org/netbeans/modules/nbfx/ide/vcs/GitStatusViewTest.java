@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.Label;
-import javafx.scene.control.ToolBar;
 import javafx.scene.control.TreeItem;
 import org.junit.After;
 import org.junit.Assume;
@@ -43,6 +42,7 @@ import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -66,7 +66,15 @@ public class GitStatusViewTest {
     }
 
     @After
-    public void hideWindows() throws InterruptedException {
+    public void hideWindows() throws Exception {
+        // Let go of, or the list of the open projects, which outlives a test, keeps them all.
+        JavaFxTestSupport.onFx(() -> {
+            views.forEach(GitStatusView::dispose);
+            views.clear();
+        });
+        java.util.prefs.Preferences preferences = org.openide.util.NbPreferences.forModule(GitStatusView.class);
+        preferences.remove("status.project");
+        preferences.remove("status.folder.name");
         JavaFxTestSupport.hideWindows();
         MockServices.setServices();
         OpenProjectsStub.reset();
@@ -82,7 +90,7 @@ public class GitStatusViewTest {
         write(a, "x.txt", "new\n");
         write(b, "y.txt", "new\n");
         write(second, "new.txt", "new\n");
-        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        GitStatusView view = view();
         assertEquals("Git", title(view));
 
         OpenProject ofA = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(a));
@@ -130,7 +138,7 @@ public class GitStatusViewTest {
         // The last session ended with b shown; this one opens a first.
         java.util.prefs.Preferences preferences = org.openide.util.NbPreferences.forModule(GitStatusView.class);
         preferences.put("status.project", b.toString());
-        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        GitStatusView view = view();
         assertEquals("Git", title(view));
 
         // Meanwhile a, opened and then selected - which the view without a project takes, as it
@@ -149,6 +157,184 @@ public class GitStatusViewTest {
         assertEquals(b.toString(), preferences.get("status.project", null));
     }
 
+    @Test
+    public void theProjectOfTheLastSessionIsTheOneAtThatPlaceHoweverItsFolderWasReached() throws Exception {
+        MockServices.setServices(OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        Path a = Files.createDirectories(first.resolve("a"));
+        Path b = Files.createDirectories(first.resolve("b"));
+        write(a, "x.txt", "new\n");
+        write(b, "y.txt", "new\n");
+        Path link = temp.getRoot().toPath().resolve("link-to-b");
+        try {
+            Files.createSymbolicLink(link, b);
+        } catch (IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("no links to make here", ex);
+        }
+        // Kept by where the disk has it; opened in this session through a link to it.
+        java.util.prefs.Preferences preferences = org.openide.util.NbPreferences.forModule(GitStatusView.class);
+        preferences.put("status.project", b.toRealPath().toString());
+        GitStatusView view = view();
+
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(a));
+        JavaFxTestSupport.onFx(view::reload);
+        await(() -> rows(view).equals(List.of("x.txt")));
+        OpenProject linked = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(link));
+        assertNotEquals("the project is known by the path of the link", b.toRealPath().toString(), linked.getPath());
+
+        // The same place: it is the one to come back to, and a no longer stands in.
+        await(() -> rows(view).equals(List.of("y.txt")));
+        assertTrue(title(view), title(view).startsWith("Git - link-to-b [first] - "));
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        JavaFxTestSupport.onFx(view::reload);
+        await(() -> rows(view).equals(List.of("y.txt")));
+    }
+
+    @Test
+    public void aFolderOfNoProjectShownInTheLastSessionIsShownAgainAndWaitsForNoProject() throws Exception {
+        MockServices.setServices(OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        Path a = Files.createDirectories(first.resolve("a"));
+        write(a, "x.txt", "new\n");
+        write(second, "new.txt", "new\n");
+        java.util.prefs.Preferences preferences = org.openide.util.NbPreferences.forModule(GitStatusView.class);
+
+        // Shown in one session: kept with what its tab calls it, which a project is not.
+        GitStatusView before = view();
+        JavaFxTestSupport.onFx(() -> before.show(first, "The repository"));
+        assertEquals(first.toString(), preferences.get("status.project", null));
+        assertEquals("The repository", preferences.get("status.folder.name", null));
+        JavaFxTestSupport.onFx(before::dispose);
+
+        // The next one, with a project open and selected already: the folder, not the project.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(a));
+        GitStatusView view = view();
+        await(() -> view.titleProperty().get().startsWith("Git - The repository [first] - "));
+        // And no project opened later takes its place, nor is it forgotten.
+        JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        JavaFxTestSupport.onFx(view::reload);
+        JavaFxTestSupport.onFx(() -> registry().closeAll());
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue(title(view), title(view).startsWith("Git - The repository [first] - "));
+        assertEquals(first.toString(), preferences.get("status.project", null));
+
+        // A project shown after it is kept as a project: no name of a folder with it.
+        OpenProject ofSecond = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        JavaFxTestSupport.onFx(() -> view.show(ofSecond));
+        await(() -> rows(view).equals(List.of("new.txt")));
+        assertEquals(second.toString(), preferences.get("status.project", null));
+        assertEquals(null, preferences.get("status.folder.name", null));
+    }
+
+    @Test
+    public void aViewLetGoOfFollowsTheOpenProjectsNoMore() throws Exception {
+        MockServices.setServices(OpenProjectsStub.class);
+        OpenProjectsStub.reset();
+        Path a = Files.createDirectories(first.resolve("a"));
+        write(a, "x.txt", "new\n");
+        write(second, "new.txt", "new\n");
+        OpenProject ofA = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(a));
+        OpenProject ofSecond = JavaFxTestSupport.onFx(() -> OpenProjectsStub.open(second));
+        Counted counted = new Counted();
+        counted.addAll(ofA, ofSecond);
+        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView(counted));
+        assertEquals(1, counted.listeners);
+        JavaFxTestSupport.onFx(() -> view.show(ofA));
+        await(() -> rows(view).equals(List.of("x.txt")));
+        String shown = title(view);
+
+        JavaFxTestSupport.onFx(view::dispose);
+        assertEquals("the listener on the open projects is taken back", 0, counted.listeners);
+        // Its project closed: it would have moved to the other one.
+        JavaFxTestSupport.onFx(() -> {
+            registry().close(ofA);
+            counted.removeAll(ofA);
+        });
+        JavaFxTestSupport.onFx(view::reload);
+        Thread.sleep(400);
+        assertEquals(shown, title(view));
+        assertEquals(List.of("x.txt"), JavaFxTestSupport.onFx(() -> rows(view)));
+    }
+
+    /** Open projects of its own, counting who listens to them. */
+    private static final class Counted extends java.util.AbstractList<OpenProject>
+            implements javafx.collections.ObservableList<OpenProject> {
+        private final javafx.collections.ObservableList<OpenProject> delegate =
+                javafx.collections.FXCollections.observableArrayList();
+        int listeners;
+
+        @Override
+        public OpenProject get(int index) {
+            return delegate.get(index);
+        }
+
+        @Override
+        public int size() {
+            return delegate.size();
+        }
+
+        @Override
+        public void addListener(javafx.collections.ListChangeListener<? super OpenProject> listener) {
+            listeners++;
+            delegate.addListener(listener);
+        }
+
+        @Override
+        public void removeListener(javafx.collections.ListChangeListener<? super OpenProject> listener) {
+            listeners--;
+            delegate.removeListener(listener);
+        }
+
+        @Override
+        public void addListener(javafx.beans.InvalidationListener listener) {
+            delegate.addListener(listener);
+        }
+
+        @Override
+        public void removeListener(javafx.beans.InvalidationListener listener) {
+            delegate.removeListener(listener);
+        }
+
+        @Override
+        public boolean addAll(OpenProject... elements) {
+            return delegate.addAll(elements);
+        }
+
+        @Override
+        public boolean setAll(OpenProject... elements) {
+            return delegate.setAll(elements);
+        }
+
+        @Override
+        public boolean setAll(java.util.Collection<? extends OpenProject> col) {
+            return delegate.setAll(col);
+        }
+
+        @Override
+        public boolean removeAll(OpenProject... elements) {
+            return delegate.removeAll(elements);
+        }
+
+        @Override
+        public boolean retainAll(OpenProject... elements) {
+            return delegate.retainAll(elements);
+        }
+
+        @Override
+        public void remove(int from, int to) {
+            delegate.remove(from, to);
+        }
+    }
+
+    /** A view, let go of when the test ends. */
+    private GitStatusView view() throws InterruptedException {
+        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        views.add(view);
+        return view;
+    }
+
+    private final List<GitStatusView> views = new java.util.ArrayList<>();
+
     private static ProjectRegistry registry() {
         return Lookup.getDefault().lookup(ProjectRegistry.class);
     }
@@ -162,7 +348,7 @@ public class GitStatusViewTest {
         write(first, "a.txt", "changed\n");
         write(second, "new.txt", "new\n");
         write(second, "b.txt", "changed\n");
-        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        GitStatusView view = view();
 
         JavaFxTestSupport.onFx(() -> view.show(first, "First"));
         await(() -> rows(view).equals(List.of("a.txt")));
@@ -192,7 +378,7 @@ public class GitStatusViewTest {
         write(first, "a.txt", "ours\n");
         git(first, "commit", "--quiet", "-am", "ours");
         assertTrue(GitClient.result(first, java.util.Map.of(), "merge", "--quiet", "feature").exitCode() != 0);
-        GitStatusView view = JavaFxTestSupport.onFx(() -> new GitStatusView());
+        GitStatusView view = view();
 
         JavaFxTestSupport.onFx(() -> view.show(first, "First"));
         await(() -> rows(view).equals(List.of("a.txt")));
@@ -214,7 +400,7 @@ public class GitStatusViewTest {
 
     private static ButtonBase commit(GitStatusView view) {
         GitStatusPane pane = (GitStatusPane) view.getCenter();
-        return ((ToolBar) pane.getTop()).getItems().stream()
+        return pane.barItems().stream()
                 .filter(ButtonBase.class::isInstance).map(ButtonBase.class::cast).toList().get(6);
     }
 

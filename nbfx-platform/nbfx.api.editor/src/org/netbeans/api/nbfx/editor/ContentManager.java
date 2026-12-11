@@ -47,6 +47,27 @@ public interface ContentManager {
     void openFile(FileObject file, int start, int end);
 
     /**
+     * Opens {@code file} in an editor tab, as {@link #openFile(FileObject, Node)} does, showing
+     * the element of {@code elementId} of that tab - its History, say - and not its Source: one
+     * of the {@linkplain org.netbeans.spi.nbfx.multiview.MultiViewElement elements} registered
+     * for the type of the file. A tab that is open already is brought to the front with that
+     * element. Nothing is opened, and no tab is touched, where the tab of the file has no such
+     * element: none is registered for its type, the tab was opened before it was, the element
+     * cannot be created, or this editor area shows no elements. Who asks then shows what it has
+     * another way. Must be called on the JavaFX Application Thread. The default does nothing and
+     * returns {@code false}.
+     *
+     * @param file the file to open
+     * @param elementId the {@linkplain org.netbeans.spi.nbfx.multiview.MultiViewDescription#getId()
+     *        id} of the element to show
+     * @return whether the tab of the file shows that element, or is on its way to
+     * @since 1.8
+     */
+    default boolean openElement(FileObject file, String elementId) {
+        return false;
+    }
+
+    /**
      * Opens {@code document} in a tab of the editor area, or brings its tab to the front when it
      * is open already. For documents that are not the editor of a file - a diff - which
      * {@link #openFile(FileObject, Node)} cannot make: such a document has no

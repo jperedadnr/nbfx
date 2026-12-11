@@ -25,14 +25,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
@@ -60,7 +61,9 @@ import org.openide.util.RequestProcessor;
  * files looked at again, and the view search again when it did what it was asked to: a tag, a
  * patch, or a command that failed leave the history as it is shown.
  * <p>
- * One at a time: asked for while another is still running, an action is refused, and says so.
+ * One at a time: asked for while another is still running, or still being asked about in its
+ * dialog, an action is refused, and says which. The file of a patch is chosen before the
+ * repository is taken: nothing runs while it is.
  * What applies a commit or undoes one may stop half way, at a conflict: that is told, with the
  * choice to give it up at once, and to whoever {@linkplain #setOnUnfinished listens} for as long
  * as it is so, with what goes on with it or gives it up. Closed with its view, it gives up the
@@ -87,7 +90,11 @@ final class GitCommitActions {
      * is refused there until it is back, from whichever History it is asked. Two tabs may be of
      * one repository - of two of its files - and git takes one command that writes at a time.
      */
-    private static final Set<Path> RUNNING = ConcurrentHashMap.newKeySet();
+    private static final Map<Path, Boolean> TAKEN = new ConcurrentHashMap<>();
+    /** Chooses the file a commit is written to as a patch, or none; a dialog, but in tests. */
+    private Function<Commit, Path> chooser = GitCommitActions::chosen;
+    /** Reads a commit as a patch; git, but in tests. */
+    private Patches patches = GitCommits::patch;
     private volatile boolean closed;
 
     /**
@@ -129,17 +136,55 @@ final class GitCommitActions {
      * @return whether it was taken: {@code false} while another has it
      */
     private boolean reserve() {
-        if (!RUNNING.add(repository)) {
-            // Not behind the one that is running, without a word: it would run on a repository
-            // the user has not seen the other leave.
-            say(message("Git.commit.busy"));
+        Boolean running = TAKEN.putIfAbsent(repository, Boolean.FALSE);
+        if (running != null) {
+            // Not behind the one that has it, without a word: it would run on a repository the
+            // user has not seen the other leave. Said as it is: nothing runs while a dialog asks.
+            say(message(running ? "Git.commit.busy" : "Git.commit.busy.asked"));
             return false;
         }
         return true;
     }
 
     private void release() {
-        RUNNING.remove(repository);
+        TAKEN.remove(repository);
+    }
+
+    /**
+     * Whether what has the repository is running, off the FX thread, or asking, in a dialog:
+     * what another action is told while it is refused.
+     */
+    private void running(boolean running) {
+        TAKEN.replace(repository, running);
+    }
+
+    /**
+     * Runs {@code work} off the FX thread with the repository taken, and then, on the FX thread,
+     * the step it answers with: that one gives the repository back, or passes it on. Given back
+     * here when there is no such step to do it: {@code work} ended in an error - an
+     * {@link Error} too - or the step could not be queued.
+     */
+    private void offFx(Supplier<Runnable> work) {
+        running(true);
+        boolean posted = false;
+        try {
+            RP.post(() -> {
+                boolean queued = false;
+                try {
+                    Platform.runLater(work.get());
+                    queued = true;
+                } finally {
+                    if (!queued) {
+                        release();
+                    }
+                }
+            });
+            posted = true;
+        } finally {
+            if (!posted) {
+                release();
+            }
+        }
     }
 
     /**
@@ -250,19 +295,19 @@ final class GitCommitActions {
         if (!reserve()) {
             return;
         }
-        RP.post(() -> {
+        offFx(() -> {
             boolean[] changes = new boolean[1];
             GitBrowserActions.attempt(() -> {
                 changes[0] = GitCommits.hasChanges(root, () -> closed);
                 return new GitClient.Result(0, "");
             });
-            Platform.runLater(() -> {
+            return () -> {
                 if (closed) {
                     release();
                 } else {
                     checkout(commit, changes[0]);
                 }
-            });
+            };
         });
     }
 
@@ -270,6 +315,8 @@ final class GitCommitActions {
     private void checkout(Commit commit, boolean changes) {
         boolean begun = false;
         try {
+            // Read: from here it asks.
+            running(false);
             begun = checkoutAsked(commit, changes);
         } finally {
             if (!begun) {
@@ -359,17 +406,53 @@ final class GitCommitActions {
                         () -> GitCommits.revert(root, commit)));
     }
 
-    /** Export Commit: writes the commit as a patch to the file chosen. */
+    /**
+     * Export Commit: writes the commit as a patch to the file chosen. The repository is not
+     * taken while the file is chosen - nothing is running, and the other Histories of it would
+     * be told that something is - but after: refused then, if another action took it meanwhile,
+     * as it is before the dialog is shown at all.
+     */
     void export(Commit commit) {
-        File[] chosen = new File[1];
-        whileReserved(() -> {
-            FileChooser chooser = new FileChooser();
-            chooser.setTitle(message("Git.commit.export.title"));
-            chooser.setInitialFileName(commit.shortId() + ".patch");
-            Window owner = Window.getWindows().stream().filter(Window::isFocused).findFirst().orElse(null);
-            chosen[0] = chooser.showSaveDialog(owner);
-            return chosen[0] != null;
-        }, () -> write(commit, chosen[0].toPath()));
+        Boolean running = TAKEN.get(repository);
+        if (running != null) {
+            say(message(running ? "Git.commit.busy" : "Git.commit.busy.asked"));
+            return;
+        }
+        Path file = chooser.apply(commit);
+        if (file != null) {
+            export(commit, file);
+        }
+    }
+
+    /** Has {@code chooser} asked for the file of a patch instead of the dialog; for tests. */
+    void setChooser(Function<Commit, Path> chooser) {
+        this.chooser = Objects.requireNonNull(chooser);
+    }
+
+    /** What reads a commit as the patch that is written, unless told meanwhile that it is no longer wanted. */
+    @FunctionalInterface
+    interface Patches {
+
+        /**
+         * @return the patch as the output of the result, or what git said for why there is none
+         * @throws CancellationException when given up
+         */
+        GitClient.Result of(Path root, Commit commit, BooleanSupplier cancelled);
+    }
+
+    /** Has {@code patches} read the commit to export instead of git; for tests. */
+    void setPatches(Patches patches) {
+        this.patches = Objects.requireNonNull(patches);
+    }
+
+    /** The file chosen in a dialog to write {@code commit} to, or {@code null} for none. */
+    private static Path chosen(Commit commit) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(message("Git.commit.export.title"));
+        chooser.setInitialFileName(commit.shortId() + ".patch");
+        Window owner = Window.getWindows().stream().filter(Window::isFocused).findFirst().orElse(null);
+        File chosen = chooser.showSaveDialog(owner);
+        return chosen == null ? null : chosen.toPath();
     }
 
     /**
@@ -382,42 +465,18 @@ final class GitCommitActions {
         }
     }
 
-    /** Writes the patch with the repository taken, and gives it back once it is written or not. */
+    /**
+     * Writes the patch with the repository taken, and gives it back once it is written or not:
+     * also when writing it ends in an error.
+     */
     private void write(Commit commit, Path file) {
-        RP.post(() -> {
+        offFx(() -> {
             // What could not be run, or written, is a failure like what git refuses: said.
-            if (closed) {
+            GitClient.Result written = closed ? null : GitBrowserActions.attempt(() -> written(commit, file));
+            return () -> {
+                // Written, or not: the repository is free for the next action.
                 release();
-                return;
-            }
-            GitClient.Result written = GitBrowserActions.attempt(() -> {
-                GitClient.Result patch;
-                try {
-                    // Given up with the view: nothing is changed by it, so that it can be.
-                    patch = GitCommits.patch(root, commit, () -> closed);
-                } catch (CancellationException ex) {
-                    // With the view closed, nothing more is said. Interrupted otherwise, the
-                    // patch was not written: a failure, not one to be told as exported.
-                    return new GitClient.Result(1, message("Git.commit.export.interrupted"));
-                }
-                if (closed) {
-                    return new GitClient.Result(1, "");
-                }
-                if (patch.exitCode() != 0) {
-                    return patch;
-                }
-                try {
-                    Files.writeString(file, patch.output(), StandardCharsets.UTF_8);
-                    FileUtil.refreshFor(file.toFile());
-                    return new GitClient.Result(0, "");
-                } catch (IOException ex) {
-                    return new GitClient.Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
-                }
-            });
-            // Written, or not: the repository is free for the next action.
-            release();
-            Platform.runLater(() -> {
-                if (closed) {
+                if (closed || written == null) {
                     return;
                 }
                 if (written.exitCode() != 0) {
@@ -425,12 +484,35 @@ final class GitCommitActions {
                             GitBrowserActions.withoutCredentials(written.output().strip()));
                     return;
                 }
-                StatusMessageService status = Lookup.getDefault().lookup(StatusMessageService.class);
-                if (status != null) {
-                    status.setMessage(NbBundle.getMessage(GitCommitActions.class, "Git.commit.exported", file));
-                }
-            });
+                say(NbBundle.getMessage(GitCommitActions.class, "Git.commit.exported", file));
+            };
         });
+    }
+
+    /** Reads {@code commit} as a patch and writes it to {@code file}: how that went. */
+    private GitClient.Result written(Commit commit, Path file) {
+        GitClient.Result patch;
+        try {
+            // Given up with the view: nothing is changed by it, so that it can be.
+            patch = patches.of(root, commit, () -> closed);
+        } catch (CancellationException ex) {
+            // With the view closed, nothing more is said. Interrupted otherwise, the
+            // patch was not written: a failure, not one to be told as exported.
+            return new GitClient.Result(1, message("Git.commit.export.interrupted"));
+        }
+        if (closed) {
+            return new GitClient.Result(1, "");
+        }
+        if (patch.exitCode() != 0) {
+            return patch;
+        }
+        try {
+            Files.writeString(file, patch.output(), StandardCharsets.UTF_8);
+            FileUtil.refreshFor(file.toFile());
+            return new GitClient.Result(0, "");
+        } catch (IOException ex) {
+            return new GitClient.Result(1, ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        }
     }
 
     /**
@@ -475,7 +557,7 @@ final class GitCommitActions {
      */
     private void execute(String titleKey, String title, boolean changesFiles, boolean changesHistory,
             Supplier<GitClient.Result> command) {
-        RP.post(() -> {
+        offFx(() -> {
             // One that could not be run to its end is a failure like any other: said.
             Unfinished[] left = new Unfinished[1];
             GitClient.Result result = GitBrowserActions.attempt(() -> {
@@ -489,52 +571,72 @@ final class GitCommitActions {
                     }
                 }
             });
-            Platform.runLater(() -> {
-                // Back: another one may be asked for, also by what is told below.
-                release();
-                if (closed) {
-                    // The view is gone with its tab: nothing is said or asked over whatever the
-                    // user is at by now, and there is no view to tell. The files were changed
-                    // all the same, and who marks them is told.
-                    if (changesFiles) {
-                        filesChanged.run();
-                    }
-                    return;
-                }
-                try {
-                    if (result.exitCode() != 0) {
-                        // In git's words, but for what its addresses sign in with.
-                        String said = GitBrowserActions.withoutCredentials(result.output().strip());
-                        if (left[0] != null && !titleKey.startsWith("Git.commit.unfinished.") && asks.test(titleKey,
-                                NbBundle.getMessage(GitCommitActions.class, "Git.commit.unfinished.question", said,
-                                        message("Git.commit.unfinished." + left[0].name())))) {
-                            // Stopped half way, and not wanted so: as it was before. Said as
-                            // unfinished until the abort is taken: refused, for another action
-                            // that took the repository meanwhile, it still is.
-                            Unfinished given = left[0];
-                            if (run("Git.commit.unfinished.abort", true, false, () -> GitCommits.abort(root, given))) {
-                                left[0] = null;
-                            }
-                        } else if (left[0] == null || titleKey.startsWith("Git.commit.unfinished.")) {
-                            failed.accept(title, said);
-                        }
-                    }
-                } finally {
-                    if (changesFiles) {
-                        filesChanged.run();
-                        if (result.exitCode() == 0 && changesHistory) {
-                            // What is checked out is another commit, or has one more: the commits
-                            // shown are no longer those of it. Not so after a tag, nor after what
-                            // failed, which leave the view as the user has it.
-                            historyChanged.run();
-                        }
-                        if (!closed) {
-                            onUnfinished.accept(left[0]);
-                        }
-                    }
-                }
-            });
+            return () -> ended(titleKey, title, changesFiles, changesHistory, result, left[0]);
         });
+    }
+
+    /**
+     * What follows a command, on the FX thread: the repository is given back, what failed is
+     * said, and who listens is told.
+     *
+     * @param left what the command left the repository in the middle of, or {@code null}
+     */
+    private void ended(String titleKey, String title, boolean changesFiles, boolean changesHistory,
+            GitClient.Result result, Unfinished left) {
+        if (closed) {
+            release();
+            // The view is gone with its tab: nothing is said or asked over whatever the user is
+            // at by now, and there is no view to tell. The files were changed all the same, and
+            // who marks them is told.
+            if (changesFiles) {
+                filesChanged.run();
+            }
+            return;
+        }
+        boolean failure = result.exitCode() != 0;
+        // In git's words, but for what its addresses sign in with.
+        String said = failure ? GitBrowserActions.withoutCredentials(result.output().strip()) : "";
+        boolean stopped = failure && left != null && !titleKey.startsWith("Git.commit.unfinished.");
+        Unfinished unfinished = left;
+        try {
+            boolean passedOn = false;
+            try {
+                // Asked with the repository still taken, as the dialogs do: another action
+                // begun while the user decides would have the abort refused.
+                running(false);
+                if (stopped && asks.test(titleKey, NbBundle.getMessage(GitCommitActions.class,
+                        "Git.commit.unfinished.question", said, message("Git.commit.unfinished." + left.name())))) {
+                    // Stopped half way, and not wanted so: as it was before. The repository
+                    // goes on to the abort, which gives it back, and tells what is left then.
+                    execute("Git.commit.unfinished.abort", message("Git.commit.unfinished.abort"), true, false,
+                            () -> GitCommits.abort(root, left));
+                    passedOn = true;
+                    unfinished = null;
+                }
+            } finally {
+                if (!passedOn) {
+                    // Back: another one may be asked for, also by what is told below.
+                    release();
+                }
+            }
+            if (failure && !stopped) {
+                // What stopped half way was said by its question: not again.
+                failed.accept(title, said);
+            }
+        } finally {
+            if (changesFiles) {
+                filesChanged.run();
+                if (!failure && changesHistory) {
+                    // What is checked out is another commit, or has one more: the commits
+                    // shown are no longer those of it. Not so after a tag, nor after what
+                    // failed, which leave the view as the user has it.
+                    historyChanged.run();
+                }
+                if (!closed) {
+                    onUnfinished.accept(unfinished);
+                }
+            }
+        }
     }
 
     private static void say(String text) {

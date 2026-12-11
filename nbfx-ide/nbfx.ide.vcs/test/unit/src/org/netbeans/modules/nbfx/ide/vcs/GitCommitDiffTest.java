@@ -134,6 +134,29 @@ public class GitCommitDiffTest {
     }
 
     @Test
+    public void aFileAsACommitLeftItIsComparedWithTheFileAsItIsNow() throws Exception {
+        write("a.txt", "one\n2\nthree\nfour\nnot committed\n");
+
+        DiffPair toCurrent = GitCommitDiff.toCurrent(root, first, change(first, "a.txt"), "a.txt", () -> false);
+
+        // The commit on the left, by its name; the file on disk on the right, to edit there.
+        assertEquals("a.txt (" + first.shortId() + ")", toCurrent.left().title());
+        assertEquals("one\ntwo\nthree\n", toCurrent.left().text());
+        assertEquals("Current File", toCurrent.right().title());
+        assertEquals("one\n2\nthree\nfour\nnot committed\n", toCurrent.right().text());
+        assertEquals("a.txt", toCurrent.right().path());
+        assertTrue(toCurrent.right().isEditable());
+        assertFalse(toCurrent.left().isEditable());
+
+        // A file that is no longer on disk has nothing on the right, and is given up as the rest.
+        DiffPair gone = GitCommitDiff.toCurrent(root, first, change(first, "gone.txt"), "gone.txt", () -> false);
+        assertEquals("not for long\n", gone.left().text());
+        assertNull(gone.right().text());
+        assertThrows(CancellationException.class,
+                () -> GitCommitDiff.toCurrent(root, first, change(first, "a.txt"), "a.txt", () -> true));
+    }
+
+    @Test
     public void theTwoSidesOfAChangeAreTheFileBeforeAndAfterTheCommit() throws Exception {
         DiffPair changed = GitCommitDiff.pair(root, second, change(second, "a.txt"), UTF_8, () -> false);
 

@@ -33,9 +33,18 @@ import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
  *        a commit is told with is that of its author, so that one rebased or picked from another
  *        branch may be told with a date older than that of the commit after it
  * @param more whether the search would have found more commits with a higher limit
+ * @param start the id of the commit the search started from - what the branch or the revision it
+ *        was asked for stood at - or {@code null} when that is not known: the commits past those
+ *        found are asked for from it, so that they are those of the same history, also once the
+ *        branch has moved
  * @since 1.7
  */
-record GitHistory(List<Commit> commits, boolean more) {
+record GitHistory(List<Commit> commits, boolean more, String start) {
+
+    /** What was found, with where the search started from not known. */
+    GitHistory(List<Commit> commits, boolean more) {
+        this(commits, more, null);
+    }
 
     /**
      * How many characters of the id of a commit tell it to the user: the seven git starts from,

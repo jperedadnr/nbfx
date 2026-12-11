@@ -374,6 +374,105 @@ public class TabPaneMinimumSizeTest {
         });
     }
 
+    @Test
+    public void contentThatNeedsOtherRoomAtTheSizeItHasIsFollowedToo() throws Exception {
+        // The lower it is, the wider it has to be; and by how much may change.
+        // Enough for it to need more than its least of 200 at any height the window gives it.
+        double[] area = {400000};
+        Region flowing = JavaFxTestSupport.onFx(() -> new Region() {
+            @Override
+            public Orientation getContentBias() {
+                return Orientation.VERTICAL;
+            }
+
+            @Override
+            protected double computeMinWidth(double height) {
+                return height < 0 ? 200 : Math.max(200, area[0] / Math.max(height, 100));
+            }
+
+            @Override
+            protected double computeMinHeight(double width) {
+                return 100;
+            }
+        });
+        // Counts how often the pane itself comes to need a layout: what its content asks for
+        // stops at the region the skin shows it in, so that is the pane saying its content changed.
+        int[] asked = new int[1];
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        JavaFxTestSupport.onFx(() -> pane.needsLayoutProperty().addListener((observable, was, now) -> {
+            if (now) {
+                asked[0]++;
+            }
+        }));
+        JavaFxTestSupport.onFx(() -> {
+            pane.getTabs().add(new Tab("flowing", flowing));
+            SplitPane split = shown(Orientation.HORIZONTAL, pane);
+            split.layout();
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> pane.getScene().getRoot().layout());
+        JavaFxTestSupport.onFx(() -> { });
+        // Asked to lay out once with nothing changed, so that what it needs is known to the
+        // pane by now: what follows is told for a change, not for a first look.
+        JavaFxTestSupport.onFx(flowing::requestLayout);
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> pane.getScene().getRoot().layout());
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> {
+            asked[0] = 0;
+            // What it needs at the height it has is another by now; asked for no height in
+            // particular, it answers as before.
+            double before = flowing.minWidth(flowing.getHeight());
+            area[0] = 800000;
+            assertEquals(200, flowing.minWidth(-1), 0.5);
+            assertTrue(flowing.minWidth(flowing.getHeight()) + " after " + before,
+                    flowing.minWidth(flowing.getHeight()) > before + 100);
+            flowing.requestLayout();
+            assertEquals("told from inside the request for a layout", 0, asked[0]);
+        });
+        // Followed all the same, a step later: the pane says that its content needs other room.
+        JavaFxTestSupport.onFx(() -> { });
+        assertTrue("the pane did not say that its content needs other room",
+                JavaFxTestSupport.onFx(() -> asked[0]) >= 1);
+    }
+
+    @Test
+    public void aPaneTakenOutOfItsWindowFollowsNothingAndMeasuresNothing() throws Exception {
+        int[] measured = new int[1];
+        Region counting = JavaFxTestSupport.onFx(() -> new Region() {
+            @Override
+            protected double computeMinWidth(double height) {
+                measured[0]++;
+                return 300;
+            }
+        });
+        NbfxTabPane pane = JavaFxTestSupport.onFx(() -> new NbfxTabPane(PaneRole.DOCKED));
+        SplitPane split = JavaFxTestSupport.onFx(() -> {
+            pane.getTabs().add(new Tab("tab", new StackPane(counting)));
+            SplitPane shown = shown(Orientation.HORIZONTAL, pane);
+            shown.layout();
+            return shown;
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        JavaFxTestSupport.onFx(() -> { });
+
+        JavaFxTestSupport.onFx(() -> {
+            // Asked to lay out, and discarded with its view before the step that measures it.
+            counting.requestLayout();
+            split.getItems().remove(pane);
+            measured[0] = 0;
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals("measured for a pane that is in no window", 0, (int) JavaFxTestSupport.onFx(() -> measured[0]));
+        // And what its content asks for from then on is not told to it.
+        JavaFxTestSupport.onFx(() -> {
+            counting.requestLayout();
+            counting.requestLayout();
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(0, (int) JavaFxTestSupport.onFx(() -> measured[0]));
+    }
+
     /** What a tab shows: a region that is laid out in no less than {@code width} by {@code height}. */
     private static Region content(double width, double height) {
         Region content = new Region();

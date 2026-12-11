@@ -48,6 +48,7 @@ nbfx-internal code is the same, so a violation is a defect in our code, not only
 | `api.output.OutputConsole#write` | ANY | thread-safe sink |
 | `api.search.SearchProvider#search` | BG | must honour the cancellation token |
 | `api.editor.EditorService` / `EditorDocument` | FX | text model lives on FX; semantic services take an immutable snapshot (Appendix B) |
+| `api.editor` `MultiViewElement` / `MultiViewDescription#createElement` | FX | an element is created when first shown and owns its nodes; what takes time is its own to run off FX; `MultiViews.descriptions` is metadata-only and ANY |
 | `api.editor.intelligence.*` (`GotoProvider`, `HintProvider`, …) | BG | receive a snapshot; cancellable; results are value types |
 | `api.wizard.Wizard` / `WizardPanel` | FX | `find(id)` constructs the wizard; `getPages()`/`getComponent()`/`finish()` run on FX; `discover()` is metadata-only |
 | `api.debug` / `api.profile` backends | BG | session events marshalled by the view layer |
@@ -136,6 +137,7 @@ The published API modules of the extension points the plugin implements; nothing
 | add a view | `@ViewRegistration` | layer, via `api.views` |
 | add an options panel | `@OptionsRegistration` | layer, via `api.options`; implements `api.options.OptionsPanelController` |
 | add a wizard | `@WizardRegistration` | layer, via `api.wizard`; implements `api.wizard.Wizard`/`WizardPanel` |
+| add a view to the editor tabs of a file type (a History, a visual editor) | `@MultiViewElementRegistration` | layer, via `api.editor`; implements `org.netbeans.spi.nbfx.multiview.MultiViewElement` |
 | add a status element | `@StatusRegistration` | layer, via `api.status`; implements `api.status.StatusElement` |
 | add a property editor | `@PropertyEditorRegistration` | layer, via `api.property`; implements `api.property.PropertyEditor` over an `api.nodes.PropertyModel` |
 | provide a service | `@ServiceProvider(service = X.class)` | `META-INF/services` |

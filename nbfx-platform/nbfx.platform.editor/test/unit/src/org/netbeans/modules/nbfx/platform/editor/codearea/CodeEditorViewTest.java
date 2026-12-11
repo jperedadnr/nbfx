@@ -108,6 +108,112 @@ public class CodeEditorViewTest {
         });
     }
 
+    @Test
+    public void theLinesSelectedAreShiftedAsOneEditAndAPlainTextHasNoComment() throws Exception {
+        FileObject file = file("Shift.txt");
+        JavaFxTestSupport.onFx(() -> {
+            CodeEditor editor = new CodeEditor(file);
+            try {
+                // The line of the caret, with nothing selected.
+                editor.codeArea.select(jfx.incubator.scene.control.richtext.TextPos.ofLeading(1, 3));
+                editor.shiftRight();
+                assertEquals("first", editor.codeArea.getPlainText(0));
+                assertEquals("    second", editor.codeArea.getPlainText(1));
+                assertEquals(7, editor.codeArea.getCaretPosition().offset());
+                // An edit like another: one to undo.
+                assertTrue(editor.codeArea.isUndoable());
+                editor.shiftLeft();
+                assertEquals("second", editor.codeArea.getPlainText(1));
+                assertEquals(3, editor.codeArea.getCaretPosition().offset());
+
+                // Both lines: a selection down to the start of the line after is not of that line.
+                editor.codeArea.select(jfx.incubator.scene.control.richtext.TextPos.ofLeading(0, 2),
+                        jfx.incubator.scene.control.richtext.TextPos.ofLeading(2, 0));
+                editor.shiftRight();
+                assertEquals("    first", editor.codeArea.getPlainText(0));
+                assertEquals("    second", editor.codeArea.getPlainText(1));
+                assertEquals("", editor.codeArea.getPlainText(2));
+                // They stay selected, whole, to be shifted again.
+                assertEquals("    first\n    second", editor.getSelectedText());
+                editor.shiftLeft();
+                assertEquals("first", editor.codeArea.getPlainText(0));
+                assertEquals("second", editor.codeArea.getPlainText(1));
+
+                // No comment in a plain text: nothing to comment a line with.
+                assertFalse(editor.canComment());
+                editor.comment();
+                editor.uncomment();
+                assertEquals("first", editor.codeArea.getPlainText(0));
+            } finally {
+                editor.dispose();
+            }
+        });
+    }
+
+    @Test
+    public void whatIsFoundWithoutTheFindBarIsHighlightedAsWithIt() throws Exception {
+        FileObject file = FileUtil.createMemoryFileSystem().getRoot().createData("Found.txt");
+        try (OutputStream out = file.getOutputStream()) {
+            out.write("alpha beta\nalpha\nbeta alpha\n".getBytes(StandardCharsets.UTF_8));
+        }
+        JavaFxTestSupport.onFx(() -> {
+            org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchHistory history =
+                    org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchHistory.getDefault();
+            boolean was = history.getOptions().highlight();
+            CodeEditor editor = new CodeEditor(file);
+            try {
+                history.setOptions(history.getOptions().withHighlight(true));
+                editor.codeArea.select(jfx.incubator.scene.control.richtext.TextPos.ofLeading(0, 0),
+                        jfx.incubator.scene.control.richtext.TextPos.ofLeading(0, 5));
+                assertFalse(editor.search.isHighlightingWithoutBar());
+
+                // Find Selection, as the tool bar asks for it: no bar, and the matches marked.
+                editor.findSelection();
+                assertFalse(editor.search.isShowing());
+                assertTrue(editor.search.isHighlightingWithoutBar());
+                assertEquals(1, editor.codeArea.getCaretPosition().index());
+
+                // The toggle of the tool bar takes the marks away, and puts them back.
+                editor.searchHighlightProperty().set(false);
+                assertFalse(editor.search.isHighlightingWithoutBar());
+                editor.searchHighlightProperty().set(true);
+                assertTrue(editor.search.isHighlightingWithoutBar());
+
+                // And so on to the next one.
+                editor.findNext();
+                assertEquals(2, editor.codeArea.getCaretPosition().index());
+                assertTrue(editor.search.isHighlightingWithoutBar());
+            } finally {
+                history.setOptions(history.getOptions().withHighlight(was));
+                editor.dispose();
+            }
+        });
+    }
+
+    @Test
+    public void theSearchHighlightIsTheSettingTheEditorsShare() throws Exception {
+        FileObject file = file("Highlight.txt");
+        JavaFxTestSupport.onFx(() -> {
+            org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchHistory history =
+                    org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchHistory.getDefault();
+            boolean was = history.getOptions().highlight();
+            CodeEditor editor = new CodeEditor(file);
+            EditorDocument clone = editor.cloneDocument();
+            try {
+                assertEquals(was, editor.searchHighlightProperty().get());
+                editor.searchHighlightProperty().set(!was);
+                assertEquals(!was, history.getOptions().highlight());
+                assertEquals(!was, clone.searchHighlightProperty().get());
+                history.setOptions(history.getOptions().withHighlight(was));
+                assertEquals(was, editor.searchHighlightProperty().get());
+            } finally {
+                history.setOptions(history.getOptions().withHighlight(was));
+                clone.dispose();
+                editor.dispose();
+            }
+        });
+    }
+
     private static FileObject file(String name) throws IOException {
         FileObject file = FileUtil.createMemoryFileSystem().getRoot().createData(name);
         try (OutputStream out = file.getOutputStream()) {

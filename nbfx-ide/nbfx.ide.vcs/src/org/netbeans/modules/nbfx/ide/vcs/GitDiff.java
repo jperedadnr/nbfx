@@ -502,7 +502,11 @@ final class GitDiff {
      * there is to show of it.
      */
     private static DiffSource workingTree(Path root, String name, String path, GitContent content) {
-        String title = message("Git.diff.workingTree");
+        return workingTree(message("Git.diff.workingTree"), root, name, path, content);
+    }
+
+    /** As {@link #workingTree(Path, String, String, GitContent)}, under the heading {@code title}. */
+    static DiffSource workingTree(String title, Path root, String name, String path, GitContent content) {
         if (content instanceof GitContent.Text text && !GitContentReader.LINK_MODE.equals(text.mode())) {
             File onDisk = root.resolve(path).toFile();
             FileObject file = onDisk.isFile() ? FileUtil.toFileObject(onDisk) : null;

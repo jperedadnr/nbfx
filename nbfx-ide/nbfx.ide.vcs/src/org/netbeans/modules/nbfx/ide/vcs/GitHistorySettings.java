@@ -39,6 +39,7 @@ final class GitHistorySettings {
     private static final String KEY_BESIDE = "history.diff.beside";
     private static final String KEY_SHARE = "history.diff.share";
     private static final String KEY_COLUMNS = "history.columns";
+    private static final String KEY_COMPARE = "history.file.compare";
 
     private GitHistorySettings() {
     }
@@ -65,15 +66,32 @@ final class GitHistorySettings {
         pane.setBeside(preferences.getBoolean(KEY_BESIDE, false));
         pane.setShare(preferences.getDouble(KEY_SHARE, -1));
         pane.setDiffMode(preferences.getBoolean(KEY_DIFF, false));
+        if (pane.isOfFile()) {
+            pane.setCompare(compareOf(preferences.get(KEY_COMPARE, "")));
+        }
         pane.setOnLayoutChanged(() -> {
-            preferences.putBoolean(KEY_DIFF, pane.isDiffMode());
-            preferences.putBoolean(KEY_BESIDE, pane.isBeside());
+            if (pane.isOfFile()) {
+                // The history of a file is always on the diff: not what a History in a tab of
+                // its own opens on next.
+                preferences.put(KEY_COMPARE, pane.compare().name());
+            } else {
+                preferences.putBoolean(KEY_DIFF, pane.isDiffMode());
+                preferences.putBoolean(KEY_BESIDE, pane.isBeside());
+            }
             if (pane.isDiffMode()) {
                 // Of the table and the diff as they are shown: not of a view that shows neither.
                 preferences.putDouble(KEY_SHARE, pane.shareToKeep());
                 preferences.put(KEY_COLUMNS, format(pane.table().columns()));
             }
         });
+    }
+
+    private static GitHistoryPane.Compare compareOf(String name) {
+        try {
+            return GitHistoryPane.Compare.valueOf(name);
+        } catch (IllegalArgumentException ex) {
+            return GitHistoryPane.Compare.CURRENT;
+        }
     }
 
     /** The columns as one line: {@code id=width:visible}, joined by commas. */

@@ -43,6 +43,7 @@ import javafx.scene.control.TreeTableColumn;
 import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
@@ -163,7 +164,10 @@ final class GitHistoryTable {
         });
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its files.
         view.setContextMenu(menu);
-        view.setOnContextMenuRequested(event -> {
+        // Filled as the request comes down to the table, before the table shows its menu on the
+        // way back up: filled after, the menu shown would be the one of the request before, and
+        // none at all the first time.
+        view.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
             // Of the row that is pointed at, whichever is selected; of the one selected when it
             // is asked for with the keyboard. Below the rows there is none to offer it for.
             Commit commit = switch (event.isKeyboardTrigger() ? selected()
@@ -182,8 +186,9 @@ final class GitHistoryTable {
             }
             menu.getItems().setAll(items);
             if (items.isEmpty()) {
-                // Nothing to offer: no empty menu.
-                Platform.runLater(menu::hide);
+                // Nothing to offer: no empty menu, and the one of a row before is not left open.
+                menu.hide();
+                event.consume();
             }
         });
         view.addEventHandler(KeyEvent.KEY_PRESSED, event -> {

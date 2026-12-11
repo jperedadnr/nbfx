@@ -27,8 +27,9 @@ import javafx.scene.image.ImageView;
 /**
  * The tool bar and tree glyphs the result views share - Find Usages, Find in Projects - copied
  * from NetBeans (Apache 2.0): refresh, stop, previous / next match, expand / collapse all, the
- * logical / physical view pair, the preview toggle, the "edit parameters" pencil, and the plain
- * folder. Each is a 16 pixel PNG in this package; {@link #view(String)} gives a fresh node, as a
+ * logical / physical view pair, the preview toggle, the "edit parameters" pencil, the plain
+ * folder, and those of the editor tool bar - find selection / previous / next, toggle highlight
+ * search, shift line left / right, comment / uncomment. Each is a 16 pixel PNG in this package; {@link #view(String)} gives a fresh node, as a
  * scene graph node has one parent.
  */
 public final class ToolIcons {
@@ -44,6 +45,22 @@ public final class ToolIcons {
     public static final String PREVIEW = "preview";
     public static final String EDIT_PARAMETERS = "edit_parameters";
     public static final String FOLDER = "defaultFolder";
+    /** The editor tool bar glyphs: what finds, what shifts lines, and what comments them. @since 1.11 */
+    public static final String FIND_SELECTION = "find_selection";
+    /** @since 1.11 */
+    public static final String FIND_PREVIOUS = "find_previous";
+    /** @since 1.11 */
+    public static final String FIND_NEXT = "find_next";
+    /** @since 1.11 */
+    public static final String TOGGLE_HIGHLIGHT = "toggle_highlight";
+    /** @since 1.11 */
+    public static final String SHIFT_LINE_LEFT = "shift_line_left";
+    /** @since 1.11 */
+    public static final String SHIFT_LINE_RIGHT = "shift_line_right";
+    /** @since 1.11 */
+    public static final String COMMENT = "comment";
+    /** @since 1.11 */
+    public static final String UNCOMMENT = "uncomment";
 
     /** Edge length, in pixels, the icons are designed for. */
     public static final double SIZE = 16;

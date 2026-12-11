@@ -122,7 +122,7 @@ public final class SearchSupport {
     };
 
     private final StyledTextModel.Listener modelListener = change -> {
-        if (change.isEdit() && isShowing()) {
+        if (change.isEdit() && (isShowing() || this.barless)) {
             scheduleRefresh();
         }
     };
@@ -140,6 +140,11 @@ public final class SearchSupport {
         codeArea.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
             if (!e.isConsumed() && e.getCode() == KeyCode.ESCAPE && isShowing()) {
                 close();
+                e.consume();
+            } else if (!e.isConsumed() && e.getCode() == KeyCode.ESCAPE && barless) {
+                // The matches of a search made without the bar: Escape drops their highlight.
+                leaveBarless();
+                clearHighlights();
                 e.consume();
             }
         });
@@ -171,6 +176,8 @@ public final class SearchSupport {
 
     private void show(boolean replace) {
         SearchBar b = ensureBar();
+        // The bar listens for itself from here on.
+        leaveBarless();
         if (!isShowing()) {
             slot.getChildren().addFirst(b);
             model.addListener(modelListener);
@@ -247,6 +254,41 @@ public final class SearchSupport {
             compile(query);
         }
         move(false);
+    }
+
+    /**
+     * Whether the matches are highlighted with the bar closed: after a search made without it -
+     * Find Selection, Find Next or Previous from the tool bar or the keyboard - as NetBeans keeps
+     * them, until Escape, the highlight is toggled off, or the bar is opened and closed.
+     */
+    private boolean barless;
+    private final ChangeListener<SearchOptions> barlessOptions = (obs, o, n) -> {
+        if (barless) {
+            updateHighlights();
+        }
+    };
+
+    private void enterBarless() {
+        if (!barless && !isShowing()) {
+            barless = true;
+            model.addListener(modelListener);
+            codeArea.selectionProperty().addListener(selectionListener);
+            history.optionsProperty().addListener(barlessOptions);
+        }
+    }
+
+    private void leaveBarless() {
+        if (barless) {
+            barless = false;
+            model.removeListener(modelListener);
+            codeArea.selectionProperty().removeListener(selectionListener);
+            history.optionsProperty().removeListener(barlessOptions);
+        }
+    }
+
+    /** Whether the matches are highlighted with the bar closed; for tests. */
+    public boolean isHighlightingWithoutBar() {
+        return barless && highlighting;
     }
 
     public boolean isShowing() {
@@ -368,6 +410,7 @@ public final class SearchSupport {
         if (isShowing()) {
             detach();
         }
+        leaveBarless();
         clearHighlights();
         barSubscriptions.unsubscribe();
         barSubscriptions = Subscription.EMPTY;
@@ -419,7 +462,9 @@ public final class SearchSupport {
         if (match != null) {
             anchor = match.start();
         }
-        if (isShowing()) {
+        // Searched for without the bar: its matches are highlighted all the same.
+        enterBarless();
+        if (isShowing() || barless) {
             updateHighlights();
         }
     }
@@ -519,6 +564,9 @@ public final class SearchSupport {
             refreshPending = false;
             if (isShowing()) {
                 research(false);
+            } else if (barless && search != null) {
+                matches = search.findAll(TextOffsets.text(model));
+                updateHighlights();
             }
         });
     }
@@ -526,7 +574,7 @@ public final class SearchSupport {
     // --- highlights -----------------------------------------------------------------------------
 
     private void updateHighlights() {
-        if (!isShowing() || search == null || search.isEmpty() || !history.getOptions().highlight()) {
+        if (!(isShowing() || barless) || search == null || search.isEmpty() || !history.getOptions().highlight()) {
             clearHighlights();
             return;
         }

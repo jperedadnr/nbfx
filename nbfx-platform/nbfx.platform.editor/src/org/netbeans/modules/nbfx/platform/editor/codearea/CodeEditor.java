@@ -52,17 +52,22 @@ import javafx.scene.control.TextInputControl;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
+import javafx.scene.text.Text;
 import javafx.util.Subscription;
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.SelectionSegment;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import jfx.incubator.scene.control.richtext.model.StyledTextModel;
+import org.netbeans.api.nbfx.editor.EditorMark;
+import org.netbeans.api.nbfx.editor.EditorMarks;
 import org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator;
 import org.openide.filesystems.FileObject;
 import org.openide.util.Lookup;
 
 import java.io.IOException;
+import org.netbeans.modules.nbfx.platform.editor.codearea.search.SearchHistory;
 import java.util.Objects;
 
 /**
@@ -84,6 +89,8 @@ public class CodeEditor implements EditorDocument {
     // Package-private aliases for testing
     final CodeArea codeArea;
     final BreadcrumbsBar breadcrumbsBar;
+    /** The strip of the marks of the text, at the right edge; {@code null} for a preview. */
+    final ErrorStripe errorStripe;
 
     private final EditorBuffer buffer;
     private final ReadOnlyBooleanWrapper hasSelection = new ReadOnlyBooleanWrapper(this, "hasSelection", false);
@@ -92,6 +99,8 @@ public class CodeEditor implements EditorDocument {
     private final ObjectProperty<HPos> gutterPosition = new SimpleObjectProperty<>(this, "gutterPosition", HPos.LEFT);
     /** Whether this view shows the breadcrumbs bar when the shared setting has it shown. */
     private final BooleanProperty showBreadcrumbs = new SimpleBooleanProperty(this, "showBreadcrumbs", true);
+    /** Whether this view shows the strip of marks at its right edge. */
+    private final BooleanProperty showErrorStripe = new SimpleBooleanProperty(this, "showErrorStripe", true);
 
     private final MarkLineNumberDecorator lineDecorator;
     private final LineHighlightSupport lineHighlight;
@@ -102,6 +111,11 @@ public class CodeEditor implements EditorDocument {
     /** Find in this view; {@code null} for a preview. Package-private for tests. */
     final SearchSupport search;
     private EditorSettings editorSettings;
+    /** Whether the matches of the search are highlighted: the setting the editors share. */
+    private final BooleanProperty searchHighlight = new SimpleBooleanProperty(this, "searchHighlight",
+            SearchHistory.getDefault().getOptions().highlight());
+    private final ChangeListener<org.netbeans.api.nbfx.search.SearchOptions> searchOptionsListener =
+            (observable, was, now) -> searchHighlight.set(now != null && now.highlight());
     private ChangeListener<Boolean> lineNumbersListener;
 
     /** Refreshes the gutter after style changes (analysis results); removed on {@link #dispose()}. */
@@ -183,7 +197,7 @@ public class CodeEditor implements EditorDocument {
         });
 
         // Custom left decorator that shows line numbers + error indicators with tooltips.
-        lineDecorator = new MarkLineNumberDecorator(decorator, codeArea.fontProperty());
+        lineDecorator = new MarkLineNumberDecorator(decorator.marks(), codeArea.fontProperty());
         bindLineNumbers();
 
         // caret info support
@@ -253,6 +267,13 @@ public class CodeEditor implements EditorDocument {
         bottom.getStyleClass().add("editor-side-bars");
         rootPane.setBottom(bottom);
         search = preview ? null : new SearchSupport(codeArea, model, decorator, bottom);
+        SearchHistory.getDefault().optionsProperty().addListener(searchOptionsListener);
+        searchHighlight.addListener((observable, was, now) -> {
+            SearchHistory history = SearchHistory.getDefault();
+            if (history.getOptions().highlight() != now) {
+                history.setOptions(history.getOptions().withHighlight(now));
+            }
+        });
         // Shown when the shared setting and this view both have it shown.
         Runnable showBar = () -> {
             boolean show = showBreadcrumbs.get()
@@ -266,12 +287,33 @@ public class CodeEditor implements EditorDocument {
         }
         subscription = subscription.and(gutterPosition.subscribe((_, _) -> refreshLineDecorator()));
 
+        // The marks of the whole text along the right edge, beside the text alone, as in NetBeans.
+        // A preview is looked at, not worked on: it has none.
+        if (preview) {
+            errorStripe = null;
+        } else {
+            errorStripe = new ErrorStripe(decorator.marks(), model::size, this::lineHeight,
+                    () -> codeArea.getContentPadding() == null ? 0 : codeArea.getContentPadding().getTop(), this::goTo);
+            rootPane.setRight(errorStripe);
+            subscription = subscription
+                    .and(showErrorStripe.subscribe(show -> {
+                        errorStripe.setVisible(show);
+                        errorStripe.setManaged(show);
+                    }))
+                    .and(codeArea.caretPositionProperty().subscribe(caret ->
+                            errorStripe.setCurrentLine(caret == null ? 0 : caret.index())))
+                    // Another font is another height of the lines the marks are beside.
+                    .and(codeArea.fontProperty().subscribe(_ -> errorStripe.scheduleRefresh()))
+                    // An edit moves the marks without making them others: placed again all the same.
+                    .and(buffer.textVersionProperty().subscribe(_ -> errorStripe.scheduleRefresh()));
+        }
+
         // Debounced caret-driven breadcrumbs queries plus crumb-click navigation, while the bar is shown
         breadcrumbs = new BreadcrumbsSupport(fo, codeArea, breadcrumbsBar);
         subscription = subscription.and(breadcrumbs.install());
 
         // Tooltip for squiggly error/warning diagnostics on mouse hover
-        DiagnosticsSupport.install(codeArea, decorator, model);
+        DiagnosticsSupport.install(codeArea, decorator.marks(), model);
 
         if (!preview) {
             // Install completion controller (manual trigger: Ctrl + Space)
@@ -312,6 +354,44 @@ public class CodeEditor implements EditorDocument {
     @Override
     public boolean sharesContentWith(EditorDocument other) {
         return other instanceof CodeEditor editor && editor.buffer == buffer;
+    }
+
+    /** The font the height of a line was last measured for, and that height. */
+    private Font measuredFont;
+    private double measuredLineHeight;
+
+    /** How high a line of the text is: that of a line of its font, and the space between lines. */
+    private double lineHeight() {
+        Font font = codeArea.getFont();
+        if (font == null) {
+            return 0;
+        }
+        if (!font.equals(measuredFont)) {
+            Text sample = new Text("X");
+            sample.setFont(font);
+            measuredFont = font;
+            measuredLineHeight = sample.getLayoutBounds().getHeight();
+        }
+        return measuredLineHeight + codeArea.getLineSpacing();
+    }
+
+    /** Puts the caret where {@code mark} starts, in view, and the focus in the text. */
+    private void goTo(EditorMark mark) {
+        int line = Math.clamp(mark.startLine(), 0, codeArea.getParagraphCount() - 1);
+        TextPos end = codeArea.getParagraphEnd(line);
+        int column = Math.clamp(mark.start().getOffset(), 0, end == null ? 0 : end.offset());
+        codeArea.select(TextPos.ofLeading(line, column));
+        EditorFocusSupport.requestWhenReady(codeArea);
+    }
+
+    @Override
+    public BooleanProperty showErrorStripeProperty() {
+        return showErrorStripe;
+    }
+
+    @Override
+    public EditorMarks getMarks() {
+        return buffer.decorator.marks();
     }
 
     /** The shared buffer's decorator - the brace / occurrence / search highlights live there. Package-private for tests. */
@@ -364,9 +444,13 @@ public class CodeEditor implements EditorDocument {
         if (search != null) {
             search.dispose();
         }
+        SearchHistory.getDefault().optionsProperty().removeListener(searchOptionsListener);
         folding.dispose();
         lineHighlight.dispose();
         lineBands.dispose();
+        if (errorStripe != null) {
+            errorStripe.dispose();
+        }
         buffer.model.removeListener(styleListener);
         Scene scene = rootPane.getScene();
         if (scene != null) {
@@ -600,6 +684,89 @@ public class CodeEditor implements EditorDocument {
     @Override
     public boolean runFoldAction(FoldAction action) {
         return folding.run(action);
+    }
+
+    @Override
+    public BooleanProperty searchHighlightProperty() {
+        return searchHighlight;
+    }
+
+    @Override
+    public void shiftLeft() {
+        editLines(LineEdits::shiftLeft);
+    }
+
+    @Override
+    public void shiftRight() {
+        editLines(LineEdits::shiftRight);
+    }
+
+    @Override
+    public boolean canComment() {
+        return buffer.decorator.getLineCommentPrefix() != null;
+    }
+
+    @Override
+    public void comment() {
+        String prefix = buffer.decorator.getLineCommentPrefix();
+        if (prefix != null) {
+            String suffix = buffer.decorator.getLineCommentSuffix();
+            editLines(lines -> LineEdits.comment(lines, prefix, suffix == null ? "" : suffix));
+        }
+    }
+
+    @Override
+    public void uncomment() {
+        String prefix = buffer.decorator.getLineCommentPrefix();
+        if (prefix != null) {
+            String suffix = buffer.decorator.getLineCommentSuffix();
+            editLines(lines -> LineEdits.uncomment(lines, prefix, suffix == null ? "" : suffix));
+        }
+    }
+
+    /**
+     * Replaces the lines of the selection - those it reaches into, or the line of the caret -
+     * with what {@code edit} makes of them, as one edit to undo. The lines stay selected when
+     * more than a caret was; a caret stays in its text, as far from the end of its line.
+     */
+    private void editLines(java.util.function.UnaryOperator<List<String>> edit) {
+        if (!codeArea.isEditable()) {
+            return;
+        }
+        SelectionSegment selection = codeArea.getSelection();
+        TextPos caret = codeArea.getCaretPosition();
+        if (selection == null && caret == null) {
+            return;
+        }
+        TextPos min = selection == null ? caret : selection.getMin();
+        TextPos max = selection == null ? caret : selection.getMax();
+        boolean collapsed = selection == null || selection.isCollapsed();
+        int first = min.index();
+        int last = max.index();
+        if (!collapsed && last > first && max.offset() == 0) {
+            // Down to the start of a line: that line is not one of those selected.
+            last--;
+        }
+        List<String> lines = new java.util.ArrayList<>();
+        for (int i = first; i <= last; i++) {
+            String line = buffer.model.getPlainText(i);
+            lines.add(line == null ? "" : line);
+        }
+        List<String> edited = edit.apply(lines);
+        if (edited.equals(lines)) {
+            return;
+        }
+        String lastLine = lines.get(lines.size() - 1);
+        String lastEdited = edited.get(edited.size() - 1);
+        codeArea.replaceText(TextPos.ofLeading(first, 0), TextPos.ofLeading(last, lastLine.length()),
+                String.join("\n", edited));
+        if (collapsed) {
+            // As far from the end of its line as it was: what was put in or taken out is before it.
+            int fromEnd = Math.max(0, lastLine.length() - max.offset());
+            codeArea.select(TextPos.ofLeading(last, Math.max(0, lastEdited.length() - fromEnd)));
+        } else {
+            codeArea.select(TextPos.ofLeading(first, 0), TextPos.ofLeading(last, lastEdited.length()));
+        }
     }
 
     @Override

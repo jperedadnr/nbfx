@@ -36,19 +36,23 @@ public final class NavigatorButtons {
     private NavigatorButtons() {
     }
 
-    /** A flat toggle showing {@code icon}, with {@code tooltip}; not focus traversable. */
+    /** A flat toggle showing {@code icon}, with {@code tooltip}, as {@link #decorate} makes one. */
     public static ToggleButton toggle(Node icon, String tooltip) {
         ToggleButton button = new ToggleButton();
         decorate(button, icon, tooltip);
         return button;
     }
 
-    /** Makes {@code button} a flat icon button showing {@code icon}, with {@code tooltip}. */
+    /**
+     * Makes {@code button} a flat icon button showing {@code icon}, with {@code tooltip}. It is
+     * named by its tooltip for who does not see the icon, and a stop of the keyboard as any
+     * button: a filter of the Navigator is not for the mouse alone.
+     */
     public static void decorate(ButtonBase button, Node icon, String tooltip) {
         button.setGraphic(icon);
         button.setTooltip(new Tooltip(tooltip));
+        button.setAccessibleText(tooltip);
         button.getStyleClass().add("navigator-tool-button");
-        button.setFocusTraversable(false);
     }
 
     /**

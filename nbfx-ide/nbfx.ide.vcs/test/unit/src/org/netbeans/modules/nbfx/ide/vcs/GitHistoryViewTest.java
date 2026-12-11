@@ -48,6 +48,7 @@ import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -119,7 +120,7 @@ public class GitHistoryViewTest {
     }
 
     /** The editor area: keeps what it was asked to open, in the order it was asked. */
-    public static final class Content implements ContentManager {
+    public static class Content implements ContentManager {
 
         static final List<EditorDocument> OPENED = new CopyOnWriteArrayList<>();
 
@@ -331,12 +332,32 @@ public class GitHistoryViewTest {
             // The history itself, for what is done with the tab.
             assertSame(document, document.getLookup().lookup(EditorDocument.class));
             FileObject subject = FileUtil.toFileObject(root.resolve("ui").toFile());
-            org.junit.Assume.assumeNotNull(subject);
+            assertNotNull("the tests have the files of the disk", subject);
             // And the folder it is of: the project of that folder is the one selected.
             assertEquals(subject, document.getLookup().lookup(FileObject.class));
         } finally {
             JavaFxTestSupport.onFx(document::dispose);
         }
+    }
+
+    @Test
+    public void onceItsFileIsDeletedAHistoryIsOfTheNearestFolderStillThere() throws Exception {
+        Scope scope = GitHistoryView.scopeOf(source, null);
+        JavaFxTestSupport.onFx(() -> GitHistoryView.open(scope, source));
+        assertEquals(1, Content.OPENED.size());
+        EditorDocument document = Content.OPENED.get(0);
+        assertEquals(FileUtil.toFileObject(source), document.getLookup().lookup(FileObject.class));
+
+        // The file gone: of its folder, which the project it was of still has.
+        Files.delete(source.toPath());
+        FileUtil.refreshFor(source.getParentFile());
+        assertEquals(FileUtil.toFileObject(source.getParentFile()), document.getLookup().lookup(FileObject.class));
+
+        // Its folders gone too: of the nearest one left, up to the root of the working tree.
+        Files.delete(source.getParentFile().toPath());
+        Files.delete(root.resolve("ui"));
+        FileUtil.refreshFor(root.toFile());
+        assertEquals(FileUtil.toFileObject(root.toFile()), document.getLookup().lookup(FileObject.class));
     }
 
     @Test
@@ -467,6 +488,113 @@ public class GitHistoryViewTest {
         assertEquals(List.of("Show History - App.java", "Show History - App.java [src]",
                 "Show History - App.java [src] [docs]"), titles);
         assertEquals(titles.size(), titles.stream().distinct().count());
+    }
+
+    @Test
+    public void aHistoryWhoseWholeWayIsTheTitleOfAnotherIsToldApartByANumber() throws Exception {
+        // The way to a file is spelt with the separator of the disk up to its repository and with
+        // a slash from there: where the two differ, no two repositories spell the same way.
+        org.junit.Assume.assumeTrue(java.io.File.separatorChar == '/');
+        // Repositories one inside another, and one file in the innermost: its history can be
+        // asked for as of each of them, and the whole way to it is the same for all.
+        Path outer = root.resolveSibling("n").resolve("a");
+        Path middle = outer.resolve("x");
+        Path inner = middle.resolve("sub");
+        Path innermost = inner.resolve("dir");
+        Scope ofInnermost = new Scope(innermost, "f.txt", "f.txt");
+
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryView.open(ofInnermost);
+            GitHistoryView.open(new Scope(middle, "sub/dir/f.txt", "f.txt"));
+            GitHistoryView.open(new Scope(inner, "dir/f.txt", "f.txt"));
+            // Two repositories elsewhere, called as the folders on the way to it are: told as
+            // the outer one would be, by its name and then by the folder it is in.
+            GitHistoryView.open(new Scope(root.resolveSibling("q").resolve("a"), "x/sub/dir/f.txt", "f.txt"));
+            GitHistoryView.open(new Scope(root.resolveSibling("zz").resolve("n"), "a/x/sub/dir/f.txt", "f.txt"));
+            // So that the outer one is left with the whole way.
+            GitHistoryView.open(new Scope(outer, "x/sub/dir/f.txt", "f.txt"));
+        });
+        List<String> titles = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        assertEquals(List.of("Show History - f.txt", "Show History - f.txt [dir]", "Show History - f.txt [sub/dir]",
+                "Show History - f.txt [a/x/sub/dir]", "Show History - f.txt [n/a/x/sub/dir]",
+                "Show History - f.txt [" + innermost + "]"), titles);
+
+        // The first one closed and asked for again: its folder, the folder that is in and the
+        // whole way to it are the titles of three that are open. A number, at last.
+        JavaFxTestSupport.onFx(() -> {
+            Content.OPENED.get(0).dispose();
+            GitHistoryView.open(ofInnermost);
+        });
+        List<String> after = Content.OPENED.stream().map(EditorDocument::getTitle).toList();
+        String numbered = "Show History - f.txt [" + innermost + " (2)]";
+        assertEquals(after.toString(), numbered, after.get(after.size() - 1));
+        // Every one that is open its own.
+        List<String> open = JavaFxTestSupport.onFx(() -> Content.OPENED.stream()
+                .filter(document -> GitHistoryView.openFor(((GitHistoryDocument) document).scope()) == document)
+                .map(EditorDocument::getTitle).toList());
+        assertEquals(open.toString(), 6, open.size());
+        assertEquals(open.size(), open.stream().distinct().count());
+        assertTrue(open.contains(numbered));
+    }
+
+    @Test
+    public void aFolderOnTheWayToWhatAHistoryIsOfOpensItsOwnHistoryOnce() throws Exception {
+        Scope ofFile = new Scope(root, "ui/src/App.java", "App.java");
+        JavaFxTestSupport.onFx(() -> GitHistoryView.open(ofFile));
+        GitHistoryDocument first = (GitHistoryDocument) Content.OPENED.get(0);
+        GitHistoryPathWay way = JavaFxTestSupport.onFx(() -> first.pane().pathWay());
+        // The repository, called as its folder, and the folders down to the file.
+        assertEquals(List.of("repo", "ui", "src"),
+                JavaFxTestSupport.onFx(() -> way.links().stream().map(link -> link.getText()).toList()));
+
+        JavaFxTestSupport.onFx(() -> way.links().get(1).fire());
+        // In a tab of its own, with a way of its own; the one it was asked from is as it was.
+        Scope ofFolder = new Scope(root, "ui", "ui");
+        GitHistoryDocument folder = JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(ofFolder));
+        assertNotNull(folder);
+        assertEquals("Show History - ui", folder.getTitle());
+        assertEquals(ofFolder, folder.scope());
+        assertEquals(ofFolder, Scope.ofSaved(ofFolder.saved()));
+        assertSame(first, JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(ofFile)));
+        assertEquals("repo / ui", JavaFxTestSupport.onFx(() -> {
+            folder.pane().applyCss();
+            folder.pane().layout();
+            return folder.pane().pathWay().shown();
+        }));
+
+        // Asked for again, from either: the same one, brought to the front.
+        JavaFxTestSupport.onFx(() -> way.links().get(1).fire());
+        assertSame(folder, Content.OPENED.get(Content.OPENED.size() - 1));
+        assertEquals(2, Content.OPENED.stream().distinct().count());
+
+        // The repository: its whole history, which has no way to show.
+        JavaFxTestSupport.onFx(() -> folder.pane().pathWay().links().get(0).fire());
+        GitHistoryDocument whole = JavaFxTestSupport.onFx(() -> GitHistoryView.openFor(new Scope(root, "", "repo")));
+        assertNotNull(whole);
+        assertEquals("Show History - repo", whole.getTitle());
+        assertNull(JavaFxTestSupport.onFx(() -> whole.pane().pathWay()));
+        assertEquals(3, Content.OPENED.stream().distinct().count());
+    }
+
+    @Test
+    public void theFoldersBetweenAProjectAndItsSourcesAreTheOnesLeftOutOfAWay() {
+        assertEquals(java.util.Set.of("app/src", "app/src/main", "app/src/main/java"),
+                GitHistoryView.between("app", "app/src/main/java", "app/src/main/java/com/x/App.java"));
+        // A project that is the repository, or that the repository is inside of.
+        assertEquals(java.util.Set.of("src", "src/main", "src/main/java"),
+                GitHistoryView.between("", "src/main/java", "src/main/java/com/App.java"));
+        assertEquals(java.util.Set.of("src"), GitHistoryView.between(null, "src", "src/App.java"));
+        // The sources themselves, or a folder over them, are said whole: what a history is of
+        // is not left out of its way. Nor anything for what is in no sources.
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app/src/main/java", "app/src/main/java"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app/src/main/java", "app/src/main"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app/src/main/java", "app/docs/a.md"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", null, "app/docs/a.md"));
+        // Sources that are the folder of the project have nothing between the two.
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "app", "app/App.java"));
+        assertEquals(java.util.Set.of(), GitHistoryView.between("", "", "App.java"));
+        // Nor sources that are not in the project they are said of.
+        assertEquals(java.util.Set.of(), GitHistoryView.between("app", "lib/src", "lib/src/A.java"));
     }
 
     @Test

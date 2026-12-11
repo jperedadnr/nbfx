@@ -393,11 +393,30 @@ public final class AppState {
      * {@link TabEntry#document} writes it, and the remaining fields are unused.
      */
     public record TabEntry(TabKind kind, String id, int topParagraph, int caretParagraph, int caretColumn,
-                           SplitEntry split) {
+                           SplitEntry split, String element) {
+
+        /**
+         * What marks, in a saved tab, the id of the element it showed: the last of its fields,
+         * and none where the tab had no elements to pick from.
+         */
+        static final String ELEMENT_MARK = "@";
 
         /** An entry without a split. */
         public TabEntry(TabKind kind, String id, int topParagraph, int caretParagraph, int caretColumn) {
             this(kind, id, topParagraph, caretParagraph, caretColumn, null);
+        }
+
+        /** An entry of a tab that has no elements to pick from. */
+        public TabEntry(TabKind kind, String id, int topParagraph, int caretParagraph, int caretColumn,
+                SplitEntry split) {
+            this(kind, id, topParagraph, caretParagraph, caretColumn, split, null);
+        }
+
+        /** This entry, of a tab that showed the element of {@code id}; {@code null} for a tab with none. */
+        TabEntry showing(String id) {
+            // Kept only as it can be written and read back: an id as they are registered.
+            String kept = id != null && id.matches("[\\w.$-]+") ? id : null;
+            return new TabEntry(kind, this.id, topParagraph, caretParagraph, caretColumn, split, kept);
         }
 
         static TabEntry view(String providerId) {
@@ -842,6 +861,9 @@ public final class AppState {
                         .append(TAB_SEP).append(tab.split().caretParagraph())
                         .append(TAB_SEP).append(tab.split().caretColumn());
             }
+            if (tab.element() != null) {
+                sb.append(TAB_SEP).append(TabEntry.ELEMENT_MARK).append(tab.element());
+            }
         }
         return sb.toString();
     }
@@ -919,6 +941,12 @@ public final class AppState {
             return null;
         }
         String[] p = field.split(TAB_SEP, -1);
+        // The element the tab showed, where it had some: the last field, told by its mark.
+        String element = null;
+        if (p.length > 5 && p[p.length - 1].startsWith(TabEntry.ELEMENT_MARK)) {
+            element = p[p.length - 1].substring(TabEntry.ELEMENT_MARK.length());
+            p = java.util.Arrays.copyOf(p, p.length - 1);
+        }
         // Navigator tabs were persisted as NAVIGATOR before views generalised them.
         TabKind kind = p.length < 2 ? null
                 : "NAVIGATOR".equals(p[0].trim()) ? TabKind.VIEW : parseEnum(TabKind.class, p[0]);
@@ -928,7 +956,7 @@ public final class AppState {
         Orientation orientation = p.length > 5 ? parseEnum(Orientation.class, p[5]) : null;
         SplitEntry split = orientation == null ? null
                 : new SplitEntry(orientation, parseInt(p, 6), parseInt(p, 7), parseInt(p, 8));
-        return new TabEntry(kind, p[1], parseInt(p, 2), parseInt(p, 3), parseInt(p, 4), split);
+        return new TabEntry(kind, p[1], parseInt(p, 2), parseInt(p, 3), parseInt(p, 4), split).showing(element);
     }
 
     private static <E extends Enum<E>> E parseEnum(Class<E> type, String name) {

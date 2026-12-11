@@ -87,7 +87,12 @@ public final class EditorSplit {
         SplitPane pane = new SplitPane(first, second);
         pane.getStyleClass().add("nbfx-editor-split-pane");
         pane.setOrientation(orientation);
-        tab.setContent(pane);
+        if (!present(tab, pane)) {
+            // A tab whose Source is another's has no place for the two: not split.
+            pane.getItems().clear();
+            clone.dispose();
+            return;
+        }
         Subscription subscription = first.focusWithinProperty().subscribe(focused -> {
             if (focused) {
                 NbfxTabPane.setActiveDocument(document);
@@ -99,6 +104,26 @@ public final class EditorSplit {
         }));
         tab.getProperties().put(SPLIT_KEY, new State(pane, clone, subscription));
         clone.restoreView(document.getTopParagraph(), document.getCaretParagraph(), document.getCaretColumn());
+        // A tab that shows another of its elements shows its Source: what was asked for is seen.
+        MultiViewTab elements = MultiViewTab.of(tab);
+        if (elements != null) {
+            elements.selectSource();
+        }
+    }
+
+    /**
+     * Shows {@code node} as the editor of {@code tab}'s document: as the content of the tab, or
+     * in the Source of a tab that has several elements ({@link MultiViewTab}).
+     *
+     * @return whether it is shown there
+     */
+    private static boolean present(Tab tab, Node node) {
+        MultiViewTab elements = MultiViewTab.of(tab);
+        if (elements != null) {
+            return elements.presentSource(node);
+        }
+        tab.setContent(node);
+        return true;
     }
 
     /** Removes the split of {@code tab}, keeping the document's own editor as the tab content. */
@@ -110,7 +135,7 @@ public final class EditorSplit {
         }
         boolean cloneHadFocus = state.second().getNode().isFocusWithin();
         release(tab, state);
-        tab.setContent(document.getNode());
+        present(tab, document.getNode());
         if (cloneHadFocus) {
             NbfxTabPane.setActiveDocument(document);
             document.requestFocus();

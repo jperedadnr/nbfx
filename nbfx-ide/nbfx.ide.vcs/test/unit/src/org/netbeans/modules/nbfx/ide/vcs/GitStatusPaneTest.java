@@ -35,7 +35,6 @@ import javafx.scene.Scene;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToolBar;
 import javafx.scene.control.TreeItem;
 import javafx.stage.Stage;
 import org.junit.After;
@@ -89,36 +88,63 @@ public class GitStatusPaneTest {
     }
 
     @Test
-    public void inANarrowViewEveryButtonOfTheBarStaysAndTheBranchGivesWay() throws Exception {
+    public void inANarrowViewTheButtonsAndTheBranchStayAndNothingGoesToAMenu() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             GitStatusPane pane = new GitStatusPane(VcsCompareMode.HEAD_VS_WORKING_TREE, Flavour.TREE);
-            pane.setBranch("a-branch-with-a-name-that-takes-far-more-room-than-the-buttons-do");
+            pane.setBranch("Branch: main");
+            // Something to tell beside the buttons, longer than a narrow view has room for.
+            pane.setCommitDisabled(true, "Resolve the conflicted files before committing, every one of them");
             // Docked beside something else, and made as narrow as it gets.
             javafx.scene.control.SplitPane split = new javafx.scene.control.SplitPane(
                     new javafx.scene.layout.StackPane(), pane);
             Stage stage = new Stage();
             stage.setScene(new Scene(split, 1200, 300));
             stage.show();
+            split.setDividerPositions(0.1);
             split.applyCss();
             split.layout();
+            Label branch = (Label) pane.barItems().get(pane.barItems().size() - 1);
+            Label notice = (Label) pane.barItems().get(pane.barItems().size() - 2);
+            // With room for it, what is told is there whole.
+            assertTrue(notice.getWidth() + "", notice.getWidth() >= notice.prefWidth(-1) - 0.5);
             split.setDividerPositions(0.999);
             split.layout();
             split.layout();
 
             List<ButtonBase> buttons = buttons(pane);
             assertEquals(7, buttons.size());
-            double needed = buttons.stream().mapToDouble(button -> button.prefWidth(-1)).sum();
+            double needed = buttons.stream().mapToDouble(button -> button.prefWidth(-1)).sum() + branch.prefWidth(-1);
+            // The view is no narrower than its buttons and its branch: not the 100 pixels of any
+            // view, in which neither is read. Nor much wider: what is told is not what it is kept
+            // wide for.
             assertTrue(pane.minWidth(-1) + " for " + needed, pane.minWidth(-1) >= needed);
-            // The name of the branch is not what the view is kept wide for.
-            assertTrue(pane.minWidth(-1) + "", pane.minWidth(-1) < needed + 150);
-            assertTrue(pane.getWidth() + "", pane.getWidth() < needed + 150);
-            // None went to the menu at the end of the bar: each is in the box the bar lays its
-            // items out in, and whole. The name of the branch is what went there.
-            Node container = pane.getTop().lookup(".container");
-            Node branch = ((ToolBar) pane.getTop()).getItems().get(((ToolBar) pane.getTop()).getItems().size() - 1);
-            assertTrue("the name of the branch is still in the bar", !within(branch, container));
+            assertTrue(pane.minWidth(-1) + "", pane.minWidth(-1) < needed + 60);
+            assertTrue(pane.getWidth() + "", pane.getWidth() < needed + 60);
+            // Each button is there, whole, and so is the branch; what is told gave way.
+            for (Node whole : java.util.stream.Stream.concat(buttons.stream(), java.util.stream.Stream.of(branch))
+                    .toList()) {
+                assertTrue(whole.toString(), whole.isVisible());
+                javafx.geometry.Bounds in = pane.sceneToLocal(whole.localToScene(whole.getBoundsInLocal()));
+                assertTrue(whole + " " + in, in.getMinX() >= 0 && in.getMaxX() <= pane.getWidth() + 0.5);
+            }
+            assertTrue(branch.getWidth() + "", branch.getWidth() >= branch.prefWidth(-1) - 0.5);
+            assertTrue(notice.getWidth() + "", notice.getWidth() < notice.prefWidth(-1) / 2);
+            // Told whole when pointed at, as it no longer reads.
+            assertEquals(notice.getText(), notice.getTooltip().getText());
+            // No menu at the end of the bar: nothing is sent to one.
+            Node menu = pane.getTop().lookup(".tool-bar-overflow-button");
+            assertTrue(menu == null || !menu.isVisible());
+
+            // A branch with a name longer than most is cut, and told when pointed at: the view
+            // is not kept as wide as any name.
+            String wordy = "Branch: a-branch-with-a-name-that-takes-far-more-room-than-the-buttons-do-and-then-some";
+            pane.setBranch(wordy);
+            split.layout();
+            split.layout();
+            assertTrue(pane.minWidth(-1) + "", pane.minWidth(-1) < needed + 260);
+            assertTrue(branch.getWidth() + "", branch.getWidth() > 100 && branch.getWidth() < branch.prefWidth(-1));
+            assertEquals(wordy, branch.getTooltip().getText());
             for (ButtonBase button : buttons) {
-                assertTrue(button.getAccessibleText(), within(button, container) && button.isVisible());
                 javafx.geometry.Bounds in = pane.sceneToLocal(button.localToScene(button.getBoundsInLocal()));
                 assertTrue(button.getAccessibleText() + " " + in, in.getMinX() >= 0 && in.getMaxX() <= pane.getWidth());
             }
@@ -311,7 +337,7 @@ public class GitStatusPaneTest {
             assertTrue(commit.isDisabled());
             assertEquals("Resolve the conflicted files before committing", commit.getAccessibleText());
             assertEquals("Resolve the conflicted files before committing", commit.getTooltip().getText());
-            Label notice = (Label) ((ToolBar) pane.getTop()).getItems().stream()
+            Label notice = (Label) pane.barItems().stream()
                     .filter(item -> item.getStyleClass().contains("git-notice")).findFirst().orElseThrow();
             assertTrue(notice.isVisible());
             assertEquals("Resolve the conflicted files before committing", notice.getText());
@@ -368,7 +394,7 @@ public class GitStatusPaneTest {
 
     private static List<ButtonBase> buttons(GitStatusPane pane) {
         List<ButtonBase> buttons = new ArrayList<>();
-        for (Node node : ((ToolBar) pane.getTop()).getItems()) {
+        for (Node node : pane.barItems()) {
             if (node instanceof ButtonBase button) {
                 buttons.add(button);
             }

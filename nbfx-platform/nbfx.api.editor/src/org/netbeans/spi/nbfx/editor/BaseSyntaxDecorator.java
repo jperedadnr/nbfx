@@ -18,6 +18,8 @@
  */
 package org.netbeans.spi.nbfx.editor;
 
+import org.netbeans.api.nbfx.editor.EditorMark;
+import org.netbeans.api.nbfx.editor.EditorMarks;
 import org.netbeans.api.nbfx.editor.HyperlinkProvider;
 import org.netbeans.api.nbfx.editor.FoldRegion;
 import org.netbeans.api.nbfx.editor.LineDecoration;
@@ -42,9 +44,12 @@ import java.util.Objects;
  * It owns the file's {@link BaseLexDecorationProcessor} and implements the caret-driven API the
  * editor calls without knowing the language with lex-based defaults: line decorations,
  * source refresh and cache invalidation, brace-match and mark-occurrences highlights —
- * plus safe no-op diagnostics lookups — sharing the caret-highlight bookkeeping: the
+ * sharing the caret-highlight bookkeeping: the
  * current brace / occurrence {@link MarkedDecoration}s, their compare-swap-fire
  * update, and their per-line overlay used from {@code createRichParagraph}.
+ *
+ * <p>It also keeps the {@link #marks() marks} of the document: the occurrences and the search
+ * matches it is given, and the diagnostics a language hands it with {@link #applyDiagnostics}.</p>
  *
  * <p>All public methods must be called on the JavaFX Application Thread.</p>
  */
@@ -62,6 +67,8 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
     private SelectionSegment occurrenceExclusion;
     /** The last occurrences as computed, before the exclusion is applied. */
     private List<MarkedDecoration> allOccurrenceDecorations = List.of();
+    /** What the document has of errors, warnings, occurrences and search matches, for who shows them all. */
+    private final DecoratorMarks marks = new DecoratorMarks();
 
     protected BaseSyntaxDecorator(FileObject fo) {
         this.lexProcessor = getLexProcessor(fo);
@@ -246,29 +253,52 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
     }
 
     /**
-     * Returns the error/warning message at the given paragraph index and character
-     * offset, or {@code null} when no diagnostic covers that position (always, for
-     * languages without diagnostics).
+     * What starts the comment a line of this language is put in - {@code //} for Java,
+     * {@code <!--} for XML - or {@code null}, the default, for a language with none: its lines
+     * are then neither commented nor uncommented.
+     *
+     * @since 1.9
      */
-    public String getErrorMessageAt(int lineIndex, int charOffset) {
+    public String getLineCommentPrefix() {
         return null;
     }
 
     /**
-     * Returns a combined error/warning message for the given paragraph, or
-     * {@code null} when no diagnostics touch that line (always, for languages
-     * without diagnostics).
+     * What ends the comment a line is put in, for a language whose comments are closed -
+     * {@code -->} for XML, {@code *}{@code /} for CSS; empty, the default, for one whose
+     * comments end with the line.
+     *
+     * @since 1.9
      */
-    public String getErrorMessagesForLine(int lineIndex) {
-        return null;
+    public String getLineCommentSuffix() {
+        return "";
     }
 
     /**
-     * Returns {@code "error"}, {@code "warning"}, or {@code null} for the given
-     * paragraph ({@code null} always, for languages without diagnostics).
+     * The marks of the document: its errors and warnings, the occurrences of the identifier at
+     * the caret and the matches of the search, all at once and with a listener for when they
+     * become others.
+     *
+     * @return the marks, the same for the life of the decorator
+     * @since 1.10
      */
-    public String getErrorSeverityOnLine(int lineIndex) {
-        return null;
+    public final EditorMarks marks() {
+        return marks;
+    }
+
+    /**
+     * Replaces the errors and warnings among the {@link #marks() marks} with those of an analysis
+     * of the text: an {@linkplain EditorMark.Kind#ERROR error} for each decoration in the style
+     * of {@link TokenCategory#ERROR}, a {@linkplain EditorMark.Kind#WARNING warning} for any
+     * other. It does not paint them: the language renders its diagnostics with its other
+     * decorations, and fires the style change. A language without diagnostics never calls it.
+     *
+     * @param diagnostics the decorations of the errors and warnings, each with its message
+     * @since 1.10
+     */
+    protected final void applyDiagnostics(List<MarkedDecoration> diagnostics) {
+        marks.set(DecoratorMarks.Source.DIAGNOSTICS, diagnostics, decoration ->
+                TokenCategory.ERROR.style().equals(decoration.style()) ? EditorMark.Kind.ERROR : EditorMark.Kind.WARNING);
     }
 
     /**
@@ -304,6 +334,8 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
 
     protected final void applyOccurrenceDecorations(CodeTextModel model, List<MarkedDecoration> newDecorations) {
         allOccurrenceDecorations = newDecorations;
+        // Every occurrence is a mark, the selected one too: it is only not painted over the selection.
+        marks.set(DecoratorMarks.Source.OCCURRENCES, newDecorations, _ -> EditorMark.Kind.OCCURRENCE);
         SelectionSegment excluded = occurrenceExclusion;
         if (excluded != null && !newDecorations.isEmpty()) {
             newDecorations = newDecorations.stream()
@@ -333,6 +365,7 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
         }
         int[] range = MarkedDecoration.lineRange(searchDecorations, newDecorations);
         searchDecorations = newDecorations;
+        marks.set(DecoratorMarks.Source.SEARCH, newDecorations, _ -> EditorMark.Kind.SEARCH_MATCH);
         fireCaretHighlightChange(model, range);
     }
 
@@ -347,13 +380,15 @@ public abstract class BaseSyntaxDecorator implements SyntaxDecorator {
     }
 
     /**
-     * Drops the brace / occurrence decorations without firing (they are recomputed on
-     * the next caret update); called from {@code handleChange} when the text changed.
+     * Drops the brace / occurrence decorations without firing a style change (they are recomputed
+     * on the next caret update); called from {@code handleChange} when the text changed. The
+     * occurrences leave the {@link #marks() marks} too, and their listeners are told.
      */
     protected final void resetCaretDecorations() {
         braceDecorations = List.of();
         occurrenceDecorations = List.of();
         allOccurrenceDecorations = List.of();
+        marks.set(DecoratorMarks.Source.OCCURRENCES, List.of(), _ -> EditorMark.Kind.OCCURRENCE);
     }
 
     /**

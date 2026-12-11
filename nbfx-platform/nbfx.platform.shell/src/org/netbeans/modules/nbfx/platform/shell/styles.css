@@ -24,7 +24,9 @@
 
 
 .nbfx-tab-pane > .tab-content-area > .nbfx-editor-split-pane.split-pane:vertical > .split-pane-divider,
-.nbfx-tab-pane > .tab-content-area > .nbfx-editor-split-pane.split-pane:horizontal > .split-pane-divider {
+.nbfx-tab-pane > .tab-content-area > .nbfx-editor-split-pane.split-pane:horizontal > .split-pane-divider,
+.multiview-source > .nbfx-editor-split-pane.split-pane:vertical > .split-pane-divider,
+.multiview-source > .nbfx-editor-split-pane.split-pane:horizontal > .split-pane-divider {
     -fx-background-color: -nbfx-canvas;
     -fx-background-insets: 0;
 }
@@ -369,4 +371,89 @@
 }
 .status-bar .status-bar-progress-group > .status-bar-cancel:armed {
     -fx-background-color: -nbfx-danger-pressed;
+}
+
+/* The elements of an editor tab: the bar that picks one - Source, History - and, beside its
+   buttons, the tool bar of the element shown. */
+.multiview-bar {
+    -fx-background-color: -nbfx-surface;
+    -fx-border-color: transparent transparent -nbfx-border-soft transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 2 6 2 6;
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.multiview-buttons {
+    -fx-spacing: 2;
+    -fx-alignment: center-left;
+}
+
+.multiview-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-border-color: transparent;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 1 9 1 9;
+    -fx-text-fill: -nbfx-text;
+}
+
+.multiview-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.multiview-button:selected {
+    -fx-background-color: -nbfx-pressed;
+    -fx-text-fill: -nbfx-text-strong;
+}
+
+/* Only when reached with the keyboard: a click leaves no border, as on the toggles of the History. */
+.multiview-button:focus-visible {
+    -fx-border-color: -nbfx-accent;
+}
+
+.multiview-button:disabled {
+    -fx-opacity: 1;
+    -fx-text-fill: -nbfx-text-faint;
+}
+
+.multiview-tool-bar {
+    -fx-alignment: center-left;
+}
+
+/* One height, whichever element is shown: with a tool bar or with none. */
+.multiview-bar {
+    -fx-min-height: 30;
+}
+
+.multiview-source-tool-bar {
+    -fx-spacing: 2;
+    -fx-alignment: center-left;
+}
+
+.multiview-source-tool-bar > .separator:vertical {
+    -fx-padding: 0 3 0 3;
+}
+
+.multiview-tool-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-width: 0;
+    -fx-padding: 3;
+}
+
+.multiview-tool-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.multiview-tool-button:armed,
+.multiview-tool-button:selected {
+    -fx-background-color: -nbfx-pressed;
+}
+
+.multiview-tool-button:disabled {
+    -fx-opacity: 0.4;
 }

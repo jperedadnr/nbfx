@@ -24,15 +24,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.netbeans.api.nbfx.status.StatusMessageService;
+import org.netbeans.junit.MockServices;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Commit;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistory.Criteria;
 import org.netbeans.modules.nbfx.ide.vcs.GitHistoryPane.CommitAction;
@@ -600,21 +604,20 @@ public class GitCommitsTest {
     }
 
     @Test
-    public void anAbortThatIsRefusedLeavesWhatStoppedSaidAsUnfinished() throws Exception {
+    public void whileItIsAskedWhetherToGiveUpWhatStoppedTheRepositoryIsKeptForTheAbort() throws Exception {
         JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
         Commit clash = clash();
         List<String> told = new CopyOnWriteArrayList<>();
-        CountDownLatch held = new CountDownLatch(1);
+        List<String> ran = new CopyOnWriteArrayList<>();
         GitCommitActions other = new GitCommitActions(root, () -> { }, () -> { });
         GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { }, (title, said) -> told.add("failed"),
                 (title, question) -> {
-                    // Agreed to: but another History of the repository took it meanwhile.
-                    assertTrue(other.run("Git.branch.tag.title", false, () -> {
-                        try {
-                            held.await(10, TimeUnit.SECONDS);
-                        } catch (InterruptedException ex) {
-                            throw new IllegalStateException(ex);
-                        }
+                    // While the user decides, another History of the repository is refused: the
+                    // abort that is agreed to is not, then. And told that it is a dialog it waits for.
+                    assertFalse(other.run("Git.branch.tag.title", false, () -> {
+                        ran.add("meanwhile");
                         return new GitClient.Result(0, "");
                     }));
                     return true;
@@ -622,14 +625,155 @@ public class GitCommitsTest {
         actions.setOnUnfinished(unfinished -> told.add(String.valueOf(unfinished)));
         try {
             runOnceFree(actions, "Git.commit.cherryPick.title", true, () -> GitCommits.cherryPick(root, clash));
-            awaitTold(told, List.of("CHERRY_PICK"));
-            // The abort was not taken: it is still unfinished, and still said so.
-            assertEquals(GitCommits.Unfinished.CHERRY_PICK, GitCommits.unfinished(root));
+            // Once by the cherry-pick, which passed it on to the abort, and once by that.
+            awaitTold(told, List.of("null", "null"));
+            assertEquals(null, GitCommits.unfinished(root));
+            assertEquals("one\ntwo\n", Files.readString(root.resolve("a.txt")));
+            assertEquals(List.of(), ran);
+            assertEquals(List.of("Another Git action is waiting for an answer in this repository:"
+                    + " finish its dialog first"), List.copyOf(Said.TEXTS));
+            // And given back by the abort.
+            runOnceFree(other, "Git.branch.tag.title", false, () -> new GitClient.Result(0, ""));
+        } finally {
+            MockServices.setServices();
+        }
+    }
+
+    @Test
+    public void anActionThatEndsInAnErrorGivesTheRepositoryBack() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        List<String> told = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> told.add("files"), () -> { },
+                (title, said) -> told.add("failed"));
+
+        // Not an exception, which is said as a failure: what is not caught as one anywhere.
+        assertTrue(actions.run("Git.branch.tag.title", false, () -> {
+            throw new StackOverflowError("as deep as it goes");
+        }));
+
+        // Nothing follows it on the FX thread to give the repository back: it is, all the same.
+        CountDownLatch after = new CountDownLatch(1);
+        runOnceFree(actions, "Git.branch.tag.title", false, () -> {
+            after.countDown();
+            return new GitClient.Result(0, "");
+        });
+        assertTrue(after.await(10, TimeUnit.SECONDS));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(List.of(), told);
+    }
+
+    @Test
+    public void theFileOfAPatchIsChosenBeforeTheRepositoryIsTakenAndCheckedAgainAfter() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
+        Path file = temp.newFolder("chosen").toPath().resolve("second.patch");
+        GitCommitActions other = new GitCommitActions(root, () -> { }, () -> { });
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { });
+        CountDownLatch held = new CountDownLatch(1);
+        List<String> ran = new CopyOnWriteArrayList<>();
+        try {
+            // While the file is chosen nothing has the repository: another History is not refused.
+            actions.setChooser(commit -> {
+                assertTrue(other.run("Git.branch.tag.title", false, () -> {
+                    ran.add("meanwhile");
+                    try {
+                        held.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                    return new GitClient.Result(0, "");
+                }));
+                return file;
+            });
+            JavaFxTestSupport.onFx(() -> actions.export(second));
+            // Checked again once it is chosen: that other one has it now, and the patch is not written.
+            assertEquals(List.of("Another Git action is still running in this repository"), List.copyOf(Said.TEXTS));
+            // Nor is the file asked for at all while another action has the repository.
+            actions.setChooser(commit -> {
+                throw new AssertionError("asked for a file while the repository is taken");
+            });
+            JavaFxTestSupport.onFx(() -> actions.export(second));
+            assertEquals(2, Said.TEXTS.size());
+            held.countDown();
+
+            // Free again, it is written to the file chosen.
+            actions.setChooser(commit -> file);
+            for (int i = 0; i < 400 && !Files.exists(file); i++) {
+                JavaFxTestSupport.onFx(() -> actions.export(second));
+                Thread.sleep(25);
+            }
+            assertTrue(Files.readString(file).contains("Subject: [PATCH] second"));
+            assertEquals(List.of("meanwhile"), ran);
         } finally {
             held.countDown();
+            MockServices.setServices();
         }
-        runOnceFree(other, "Git.commit.unfinished.abort", true,
-                () -> GitCommits.abort(root, GitCommits.Unfinished.CHERRY_PICK));
+    }
+
+    @Test
+    public void anExportAskedForWhileACheckoutIsBeingPreparedIsRefused() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
+        Path file = temp.newFolder("refused").toPath().resolve("second.patch");
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { });
+        // What runs git for the actions is one thread: held by another repository, the working
+        // tree of this one is not read yet, and its checkout waits, with the repository taken.
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch begun = new CountDownLatch(1);
+        try {
+            assertTrue(new GitCommitActions(temp.newFolder("elsewhere").toPath(), () -> { }, () -> { })
+                    .run("Git.branch.tag.title", false, () -> {
+                        begun.countDown();
+                        try {
+                            held.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException ex) {
+                            throw new IllegalStateException(ex);
+                        }
+                        return new GitClient.Result(0, "");
+                    }));
+            assertTrue(begun.await(10, TimeUnit.SECONDS));
+            JavaFxTestSupport.onFx(() -> actions.checkout(second));
+
+            // From its own History, and from another of the repository.
+            JavaFxTestSupport.onFx(() -> actions.export(second, file));
+            JavaFxTestSupport.onFx(() -> new GitCommitActions(root, () -> { }, () -> { }).export(second, file));
+            assertEquals(List.of("Another Git action is still running in this repository",
+                    "Another Git action is still running in this repository"), List.copyOf(Said.TEXTS));
+
+            // Closed with its view before its dialog: nothing is asked, and the repository is given back.
+            actions.dispose();
+        } finally {
+            held.countDown();
+            MockServices.setServices();
+        }
+        runOnceFree(new GitCommitActions(root, () -> { }, () -> { }), "Git.branch.tag.title", false,
+                () -> new GitClient.Result(0, ""));
+        assertFalse(Files.exists(file));
+    }
+
+    /** The status line, as a list of what it was told. */
+    public static final class Said implements StatusMessageService {
+        static final List<String> TEXTS = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void setMessage(String message) {
+            TEXTS.add(message);
+        }
+
+        @Override
+        public String getMessage() {
+            return TEXTS.isEmpty() ? "" : TEXTS.get(TEXTS.size() - 1);
+        }
+
+        @Override
+        public void addListener(Consumer<String> listener) {
+        }
+
+        @Override
+        public void removeListener(Consumer<String> listener) {
+        }
     }
 
     @Test
@@ -654,6 +798,178 @@ public class GitCommitsTest {
 
         assertFalse(Files.exists(file));
         assertEquals(List.of(), failures);
+    }
+
+    @Test
+    public void anExportGivenUpWhileItsPatchIsReadWritesNoFileAndSaysNothing() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
+        List<String> failures = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        Path file = temp.newFolder("half").toPath().resolve("second.patch");
+        CountDownLatch reading = new CountDownLatch(1);
+        List<String> ended = new CopyOnWriteArrayList<>();
+        try {
+            // As git that is still writing the patch: ended when told that it is no longer wanted.
+            actions.setPatches((in, commit, cancelled) -> {
+                reading.countDown();
+                for (int i = 0; i < 400 && !cancelled.getAsBoolean(); i++) {
+                    sleep(25);
+                }
+                ended.add(cancelled.getAsBoolean() ? "given up" : "never told");
+                throw new CancellationException();
+            });
+            actions.export(second, file);
+            assertTrue(reading.await(10, TimeUnit.SECONDS));
+            // The History is closed with the patch half read.
+            actions.dispose();
+
+            // The repository is given back, to an action of another History of it.
+            runsOnceFree();
+            assertEquals(List.of("given up"), ended);
+            assertFalse(Files.exists(file));
+            // Nothing is said of it: not as failed, and not as exported.
+            assertEquals(List.of(), failures);
+            assertEquals(List.of(), saidOfTheExport());
+        } finally {
+            MockServices.setServices();
+        }
+    }
+
+    @Test
+    public void anExportGivenUpOnceItsPatchIsReadWritesNoFileEither() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
+        List<String> failures = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        Path file = temp.newFolder("read").toPath().resolve("second.patch");
+        try {
+            // Closed as git ends, with the patch whole: between the two halves of the export.
+            actions.setPatches((in, commit, cancelled) -> {
+                GitClient.Result patch = GitCommits.patch(in, commit, cancelled);
+                actions.dispose();
+                return patch;
+            });
+            actions.export(second, file);
+
+            runsOnceFree();
+            assertFalse(Files.exists(file));
+            assertEquals(List.of(), failures);
+            assertEquals(List.of(), saidOfTheExport());
+        } finally {
+            MockServices.setServices();
+        }
+    }
+
+    @Test
+    public void anExportWhoseHistoryClosesAsItsFileIsWrittenLeavesTheFileWholeAndSaysNothing() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
+        List<String> failures = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        Path file = temp.newFolder("written").toPath().resolve("second.patch");
+        CountDownLatch busy = new CountDownLatch(1);
+        CountDownLatch let = new CountDownLatch(1);
+        try {
+            // The FX thread is kept busy, so that what the export says in the end waits: the
+            // History is closed after the file is written and before that.
+            javafx.application.Platform.runLater(() -> {
+                busy.countDown();
+                try {
+                    let.await(20, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+            assertTrue(busy.await(10, TimeUnit.SECONDS));
+            actions.export(second, file);
+            for (int i = 0; i < 400 && !(Files.exists(file) && Files.size(file) > 0); i++) {
+                Thread.sleep(25);
+            }
+            String written = Files.readString(file);
+            actions.dispose();
+            let.countDown();
+
+            runsOnceFree();
+            // Not taken back, and not half of it: the file was asked for, and is as git wrote it.
+            assertEquals(written, Files.readString(file));
+            assertTrue(written, written.contains("Subject: [PATCH] second") && written.contains("diff --git"));
+            assertEquals(GitCommits.patch(root, second).output(), written);
+            // To a History that is no longer there, nothing is said.
+            assertEquals(List.of(), failures);
+            assertEquals(List.of(), saidOfTheExport());
+        } finally {
+            let.countDown();
+            MockServices.setServices();
+        }
+    }
+
+    @Test
+    public void anExportEndedFromOutsideIsSaidAsNotWrittenAndGivesTheRepositoryBack() throws Exception {
+        JavaFxTestSupport.onFx(() -> { });
+        MockServices.setServices(Said.class);
+        Said.TEXTS.clear();
+        List<String> failures = new CopyOnWriteArrayList<>();
+        GitCommitActions actions = new GitCommitActions(root, () -> { }, () -> { },
+                (title, said) -> failures.add(title + ": " + said));
+        Path file = temp.newFolder("ended").toPath().resolve("second.patch");
+        try {
+            // Not given up by the History, which is still open: ended from outside.
+            actions.setPatches((in, commit, cancelled) -> {
+                throw new CancellationException();
+            });
+            actions.export(second, file);
+            for (int i = 0; i < 400 && failures.isEmpty(); i++) {
+                Thread.sleep(25);
+                JavaFxTestSupport.onFx(() -> { });
+            }
+
+            assertEquals(List.of("Export Commit: The patch was not written: reading the commit was interrupted"),
+                    failures);
+            assertFalse(Files.exists(file));
+            // Not told as exported; and asked for again, it is written.
+            assertEquals(List.of(), saidOfTheExport());
+            actions.setPatches(GitCommits::patch);
+            for (int i = 0; i < 400 && !Files.exists(file); i++) {
+                JavaFxTestSupport.onFx(() -> actions.export(second, file));
+                Thread.sleep(25);
+            }
+            assertTrue(Files.readString(file).contains("Subject: [PATCH] second"));
+        } finally {
+            MockServices.setServices();
+        }
+    }
+
+    /** Waits for the repository to be given back: an action of another History of it is run then. */
+    private void runsOnceFree() throws Exception {
+        CountDownLatch after = new CountDownLatch(1);
+        runOnceFree(new GitCommitActions(root, () -> { }, () -> { }), "Git.branch.tag.title", false, () -> {
+            after.countDown();
+            return new GitClient.Result(0, "");
+        });
+        assertTrue(after.await(10, TimeUnit.SECONDS));
+        // And what the export had to say on the FX thread, if anything, is said by now.
+        JavaFxTestSupport.onFx(() -> { });
+    }
+
+    /** What was said, but for the action that waited for the repository being told that it is taken. */
+    private static List<String> saidOfTheExport() {
+        return Said.TEXTS.stream().filter(said -> !said.equals("Another Git action is still running in this repository"))
+                .toList();
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     /** A commit, on a branch of its own, that writes the second line of {@code a.txt} otherwise than main has it. */

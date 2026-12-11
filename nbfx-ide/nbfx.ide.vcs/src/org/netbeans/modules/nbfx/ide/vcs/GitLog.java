@@ -127,7 +127,34 @@ final class GitLog {
         }
         // One more than the limit was asked for, to tell whether there is more.
         boolean more = commits.size() > criteria.limit();
-        return new GitHistory(more ? commits.subList(0, criteria.limit()) : commits, more);
+        // Where it started from, for the commits past these: only where there are any, and not
+        // for those commits themselves, which were asked for from there already.
+        String start = more && skip == 0 ? resolved(root, start(criteria), cancelled) : null;
+        return new GitHistory(more ? commits.subList(0, criteria.limit()) : commits, more, start);
+    }
+
+    /** The id of the commit {@code revision} stands at now, or {@code null} when git does not tell. */
+    private static String resolved(Path root, String revision, BooleanSupplier cancelled) {
+        GitClient.Result found = GitClient.result(root, ENVIRONMENT, cancelled, "rev-parse", "--quiet", "--verify",
+                revision + "^{commit}");
+        String id = found.output().strip();
+        return found.exitCode() == 0 && id.matches("[0-9a-f]{40,64}") ? id : null;
+    }
+
+    /**
+     * {@code criteria} for the commits past those a search found, started from {@code start},
+     * the commit that search {@linkplain GitHistory#start() started from}: what it asks for is
+     * then counted in the history as it was, whatever was committed to the branch since - a
+     * commit made meanwhile would move every one after it down by one, and the next ones asked
+     * for by how many are shown would start one too early. As it is, for {@code null}.
+     */
+    static Criteria startingAt(Criteria criteria, String start) {
+        if (start == null) {
+            return criteria;
+        }
+        boolean upTo = !blank(criteria.to()) && !isDate(criteria.to());
+        return new Criteria(upTo ? criteria.revision() : start, criteria.message(), criteria.author(), criteria.from(),
+                upTo ? start : criteria.to(), criteria.limit(), criteria.merges(), criteria.paths());
     }
 
     /**

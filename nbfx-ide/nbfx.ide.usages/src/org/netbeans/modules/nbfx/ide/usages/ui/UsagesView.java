@@ -78,6 +78,9 @@ final class UsagesView extends StackPane {
         empty.getStyleClass().add("usages-empty");
         StackPane.setAlignment(empty, Pos.CENTER);
         getChildren().addAll(empty, queries);
+        // Of the two, the one that is hidden takes no room: the view is no larger for what it does not show.
+        empty.managedProperty().bind(empty.visibleProperty());
+        queries.managedProperty().bind(queries.visibleProperty());
 
         model.getQueries().forEach(query -> queries.getTabs().add(createTab(query)));
         model.getQueries().addListener((ListChangeListener<UsagesQuery>) change -> {

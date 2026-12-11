@@ -377,3 +377,63 @@
     -fx-background-color: -nbfx-danger-pressed;
     -fx-text-fill: -nbfx-on-accent;
 }
+
+/* The strip of marks at the right edge: the errors, warnings, search matches and occurrences of the whole text. */
+
+.code-editor > .error-stripe {
+    -fx-background-color: -nbfx-editor-gutter;
+    -fx-border-color: -nbfx-border;
+    -fx-border-width: 0 0 0 1;
+}
+
+.code-editor:readonly > .error-stripe {
+    -fx-background-color: -nbfx-editor-readonly-gutter;
+}
+
+/* The square that says how the text is, apart from the marks under it. */
+.code-editor > .error-stripe > .error-stripe-status {
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+    -fx-border-width: 1;
+}
+
+.code-editor > .error-stripe > .error-stripe-status > .error-stripe-status-mark {
+    -fx-background-color: -nbfx-output-success;
+}
+
+.code-editor > .error-stripe > .error-stripe-status.warning > .error-stripe-status-mark {
+    -fx-background-color: -nbfx-editor-squiggle-warning;
+}
+
+.code-editor > .error-stripe > .error-stripe-status.error > .error-stripe-status-mark {
+    -fx-background-color: -nbfx-editor-squiggle-error;
+}
+
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-mark.error {
+    -fx-background-color: -nbfx-editor-squiggle-error;
+}
+
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-mark.warning {
+    -fx-background-color: -nbfx-editor-squiggle-warning;
+}
+
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-mark.search-match {
+    -fx-background-color: -nbfx-editor-search-match;
+}
+
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-mark.occurrence {
+    -fx-background-color: -nbfx-editor-stripe-occurrence;
+}
+
+/* Where the caret is. */
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-current-line {
+    -fx-background-color: -nbfx-editor-fg;
+}
+
+/* Under the mouse, or reached with the keyboard: outlined. */
+.code-editor > .error-stripe > .error-stripe-status:hover,
+.code-editor > .error-stripe > .error-stripe-status:focused,
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-mark:hover,
+.code-editor > .error-stripe > .error-stripe-marks > .error-stripe-mark:focused {
+    -fx-border-color: -nbfx-accent;
+    -fx-border-width: 1;
+}

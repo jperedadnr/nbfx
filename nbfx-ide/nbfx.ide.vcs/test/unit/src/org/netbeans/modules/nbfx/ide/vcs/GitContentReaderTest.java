@@ -229,6 +229,46 @@ public class GitContentReaderTest {
     }
 
     @Test
+    public void aGitThatCannotAskTheAttributesOfACommitIsAskedThoseOfTheIndex() throws Exception {
+        write(".gitattributes", "*.latin working-tree-encoding=ISO-8859-1\n");
+        Files.write(root.resolve("text.latin"), "caf\u00e9\n".getBytes(ISO_8859_1));
+        Files.write(root.resolve("plain.txt"), "caf\u00e9\n".getBytes(ISO_8859_1));
+        git("add", "-A");
+        git("commit", "--quiet", "-m", "converted");
+        String head = new String(GitClient.run(root, Map.of(), () -> false, "rev-parse", "HEAD").output(), UTF_8)
+                .strip();
+
+        // As a git before 2.40, which has no "--source": an option this one does not know
+        // either, refused the same way.
+        String known = GitClient.commitAttributes;
+        GitClient.commitAttributes = "--source-of-no-git=";
+        try {
+            // Converted and stored as UTF-8 still, by the attributes the index has; of the
+            // last commit, and of one named.
+            assertEquals(UTF_8, GitClient.storedCharset(root, "text.latin", ISO_8859_1, true));
+            assertEquals(UTF_8, GitClient.storedCharset(root, "text.latin", ISO_8859_1, head, () -> false));
+            assertEquals(UTF_8, GitClient.storedCharset(root, "text.latin", ISO_8859_1, false));
+            assertEquals(ISO_8859_1, GitClient.storedCharset(root, "plain.txt", ISO_8859_1, true));
+            assertEquals("caf\u00e9\n", ((GitContent.Text) GitClient.headContent(root, "text.latin",
+                    GitClient.storedCharset(root, "text.latin", ISO_8859_1, true), LIMIT, () -> false)).text());
+            // Given up all the same, the second time it is asked as the first.
+            int[] asked = new int[1];
+            assertThrows(CancellationException.class,
+                    () -> GitClient.storedCharset(root, "text.latin", ISO_8859_1, true, () -> ++asked[0] > 1));
+
+            // What it cannot tell: an attribute that went since the commit. Read as the index
+            // has the file, not converted - the one case left wrong for such a git.
+            write(".gitattributes", "");
+            git("add", ".gitattributes");
+            assertEquals(ISO_8859_1, GitClient.storedCharset(root, "text.latin", ISO_8859_1, true));
+        } finally {
+            GitClient.commitAttributes = known;
+        }
+        // The git there is tells it by the commit.
+        assertEquals(UTF_8, GitClient.storedCharset(root, "text.latin", ISO_8859_1, true));
+    }
+
+    @Test
     public void theCharsetIsThatOfWhenTheContentWasStored() throws Exception {
         // Committed as it is, in ISO-8859-1, before any attribute said otherwise.
         Files.write(root.resolve("text.latin"), "caf\u00e9\n".getBytes(ISO_8859_1));

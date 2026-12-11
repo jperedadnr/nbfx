@@ -41,4 +41,14 @@ public class XmlSyntaxDecorator extends BaseSyntaxDecorator {
     protected BaseLexDecorationProcessor getLexProcessor(FileObject fo) {
         return new XmlLexDecorationProcessor(new SourceContext(fo, XMLTokenId.language()));
     }
+
+    @Override
+    public String getLineCommentPrefix() {
+        return "<!--";
+    }
+
+    @Override
+    public String getLineCommentSuffix() {
+        return "-->";
+    }
 }

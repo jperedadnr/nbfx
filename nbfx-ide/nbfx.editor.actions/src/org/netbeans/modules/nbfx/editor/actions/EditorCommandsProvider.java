@@ -36,7 +36,8 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * Contributes the built-in editor commands (Save / Save All / Save Project and
- * Undo / Redo / Cut / Copy / Paste / Find / Replace on the active document) to the shared registry, wiring their
+ * Undo / Redo / Cut / Copy / Paste / Find / Replace, and the line edits of the Source tool bar, on
+ * the active document) to the shared registry, wiring their
  * enablement to the shared {@link EditorContext}. Also creates the window-scoped variants of the
  * active-document commands for detached editor windows.
  */
@@ -72,6 +73,11 @@ public class EditorCommandsProvider implements CommandsProvider {
                 new FindNextCommand(activeDocument),
                 new FindPreviousCommand(activeDocument),
                 new FindSelectionCommand(activeDocument),
+                new ToggleSearchHighlightCommand(activeDocument),
+                new ShiftLineLeftCommand(activeDocument),
+                new ShiftLineRightCommand(activeDocument),
+                new CommentLinesCommand(activeDocument),
+                new UncommentLinesCommand(activeDocument),
                 new FoldCommand(FoldAction.COLLAPSE_FOLD, activeDocument),
                 new FoldCommand(FoldAction.EXPAND_FOLD, activeDocument),
                 new FoldCommand(FoldAction.COLLAPSE_ALL, activeDocument),
@@ -95,6 +101,11 @@ public class EditorCommandsProvider implements CommandsProvider {
             case ActionIds.FIND_NEXT -> new FindNextCommand(activeDocument);
             case ActionIds.FIND_PREVIOUS -> new FindPreviousCommand(activeDocument);
             case ActionIds.FIND_SELECTION -> new FindSelectionCommand(activeDocument);
+            case ActionIds.TOGGLE_SEARCH_HIGHLIGHT -> new ToggleSearchHighlightCommand(activeDocument);
+            case ActionIds.SHIFT_LINE_LEFT -> new ShiftLineLeftCommand(activeDocument);
+            case ActionIds.SHIFT_LINE_RIGHT -> new ShiftLineRightCommand(activeDocument);
+            case ActionIds.COMMENT_LINES -> new CommentLinesCommand(activeDocument);
+            case ActionIds.UNCOMMENT_LINES -> new UncommentLinesCommand(activeDocument);
             default -> {
                 FoldAction fold = FoldCommand.actionOf(id);
                 yield fold == null ? null : new FoldCommand(fold, activeDocument);

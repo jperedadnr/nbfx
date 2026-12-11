@@ -39,4 +39,14 @@ public class CssSyntaxDecorator extends BaseSyntaxDecorator {
     protected BaseLexDecorationProcessor getLexProcessor(FileObject fo) {
         return new CssLexDecorationProcessor(new SourceContext(fo, null));
     }
+
+    @Override
+    public String getLineCommentPrefix() {
+        return "/*";
+    }
+
+    @Override
+    public String getLineCommentSuffix() {
+        return "*/";
+    }
 }

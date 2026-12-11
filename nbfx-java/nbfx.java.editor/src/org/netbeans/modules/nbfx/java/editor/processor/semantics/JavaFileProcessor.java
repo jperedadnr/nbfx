@@ -94,6 +94,8 @@ public class JavaFileProcessor {
                 controller.toPhase(Phase.RESOLVED);
 
                 results.addAll(diagnosticAnalyzer.analyze(controller, snapshot.source(), snapshot.lineStarts(), editLine));
+                // And what javac does not tell of: what is declared and never used.
+                results.addAll(JavaUnusedAnalyzer.analyze(controller, snapshot.source(), snapshot.lineStarts(), editLine));
 
                 MyClassVisitor visitor = new MyClassVisitor(controller, results, snapshot.lineStarts());
                 visitor.scan(controller.getCompilationUnit(), null);

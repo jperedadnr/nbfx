@@ -26,6 +26,22 @@
         <apidef name="netbeansfx_views">NetBeansFX View API</apidef>
     </apidefs>
     <changes>
+        <change id="tool.icons.editor">
+            <api name="netbeansfx_views"/>
+            <summary>The glyphs of the editor tool bar are shared icons.</summary>
+            <version major="1" minor="11"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>ToolIcons</code> the icons of the tool bar of an editor, copied from
+                NetBeans: <code>FIND_SELECTION</code>, <code>FIND_PREVIOUS</code>,
+                <code>FIND_NEXT</code>, <code>TOGGLE_HIGHLIGHT</code>,
+                <code>SHIFT_LINE_LEFT</code>, <code>SHIFT_LINE_RIGHT</code>, <code>COMMENT</code>
+                and <code>UNCOMMENT</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.icons" name="ToolIcons"/>
+        </change>
         <change id="view.toolbar">
             <api name="netbeansfx_views"/>
             <summary>A tool bar and a tab pane for a view, with the least size of what they hold.</summary>

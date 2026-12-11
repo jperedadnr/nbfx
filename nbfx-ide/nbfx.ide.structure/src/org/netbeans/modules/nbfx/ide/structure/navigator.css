@@ -112,6 +112,15 @@
     -fx-pref-height: 20;
 }
 
+/* Reached with the keyboard: the ring of the focused button, inside its 20px. */
+.navigator-header > .navigator-tool-button:focus-visible,
+.tool-bar.navigator-filters > .container > .navigator-tool-button:focus-visible {
+    -fx-border-color: -nbfx-accent;
+    -fx-border-width: 1;
+    -fx-border-radius: 3;
+    -fx-padding: 1;
+}
+
 .tool-bar.navigator-filters > .container > .navigator-tool-button:hover,
 .tool-bar.navigator-filters > .tool-bar-overflow-button:hover {
     -fx-background-color: -nbfx-hover;

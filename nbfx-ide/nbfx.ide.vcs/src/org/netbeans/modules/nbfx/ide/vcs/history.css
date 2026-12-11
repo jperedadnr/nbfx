@@ -27,6 +27,12 @@
     -fx-border-width: 0 0 1 0;
 }
 
+/* Beside the buttons of an editor tab: in their bar, which has the edge and the room around. */
+.git-history-bar.git-history-bar-embedded {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
 .git-history-list {
     -fx-background-insets: 0;
     -fx-padding: 0;
@@ -115,6 +121,12 @@
     -fx-border-width: 0;
 }
 
+/* Under the first line of the message of a commit that is opened: shows the rest of it, or hides it. */
+.git-history-list .git-history-message-link {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
 .git-history-list .list-cell.git-history-more {
     -fx-padding: 4 8 4 24;
 }
@@ -162,6 +174,27 @@
 .git-history-empty {
     -fx-text-fill: derive(-fx-text-base-color, 40%);
     -fx-padding: 12;
+}
+
+/* That the commits are those of some paths only: beside the buttons, and not one of them. */
+.git-history-paths {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-text-overrun: center-ellipsis;
+}
+
+/* The way to the path the history is of: each folder a link to its own history. */
+.git-history-path-way .hyperlink {
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
+.git-history-path-way .git-history-path-separator {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 3 0 3;
+}
+
+.git-history-path-way .git-history-path-name {
+    -fx-text-fill: -nbfx-text-muted;
 }
 
 /* What git said when it failed: read as a failure, not as a list that happens to be empty. */

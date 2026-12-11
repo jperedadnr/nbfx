@@ -19,5 +19,6 @@
 
 -->
 <project basedir="." default="build" name="nbfx-ide/nbfx.ide.search">
+    <property file="../../nbfx-tests/test-fx.properties"/>
     <import file="../../nbbuild/templates/projectized.xml"/>
 </project>

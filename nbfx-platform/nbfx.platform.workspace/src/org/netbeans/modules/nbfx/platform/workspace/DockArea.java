@@ -50,6 +50,7 @@ import javafx.scene.Node;
 import javafx.scene.control.SplitPane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Rectangle;
 
 /**
  * A docking area: the region of a window in which <em>panes</em> are arranged, and rearranged by
@@ -305,6 +306,11 @@ public final class DockArea<N extends Node> extends StackPane {
             throw new IllegalArgumentException("The main role names no permanent pane: " + mainRole);
         }
         this.mainRole = mainRole;
+        // What does not fit is cut at the edge of the area, and drawn over nothing next to it.
+        Rectangle edge = new Rectangle();
+        edge.widthProperty().bind(widthProperty());
+        edge.heightProperty().bind(heightProperty());
+        setClip(edge);
         primaries.forEach((role, primary) -> {
             if (!role.matches("\\w+") || this.primaries.containsValue(primary)) {
                 throw new IllegalArgumentException("Not a distinct permanent pane with a word as role: " + role);
@@ -943,6 +949,24 @@ public final class DockArea<N extends Node> extends StackPane {
 
     private boolean isEmpty(N pane) {
         return Boolean.TRUE.equals(emptinessOf(pane).getValue());
+    }
+
+    /**
+     * None: the area takes the room it is given, however little. Its panes are not made smaller
+     * than their content needs; in a window with less room than they need together they keep
+     * that size, and what does not fit is cut at the right and at the bottom of the area. An
+     * area that asked for the room of its panes would be given it over what is around it: the
+     * bars at the edges of the window, which stay where they are.
+     */
+    @Override
+    protected double computeMinWidth(double height) {
+        return 0;
+    }
+
+    /** None, as {@link #computeMinWidth(double)}. */
+    @Override
+    protected double computeMinHeight(double width) {
+        return 0;
     }
 
     private static SplitPane newSplit(Orientation orientation) {

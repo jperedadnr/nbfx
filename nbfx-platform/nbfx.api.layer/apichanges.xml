@@ -94,6 +94,21 @@
             <class package="org.netbeans.api.nbfx.layer" name="LayerInstances"/>
             <class package="org.netbeans.api.nbfx.layer" name="LayerRegistration"/>
         </change>
+        <change id="multiviews.path">
+            <api name="netbeansfx_layer"/>
+            <summary>Layer path for the elements of the editor tabs.</summary>
+            <version major="1" minor="6"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayerPaths.MULTIVIEWS</code>, the folder the
+                <code>@MultiViewElementRegistration</code> processor of the editor API writes to
+                and its <code>MultiViews</code> registry reads: the elements of the tabs of one
+                MIME type in a folder of that type, those of every type in the folder itself.
+            </description>
+            <class package="org.netbeans.api.nbfx.layer" name="LayerPaths"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

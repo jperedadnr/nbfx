@@ -36,6 +36,7 @@ import javafx.scene.paint.Color;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -55,33 +56,33 @@ public class ThemeContrastTest {
     private static final Pattern DEFINITION =
             Pattern.compile("(?m)^\\s*(-[a-z][A-Za-z0-9-]*)\\s*:\\s*([^;]+);");
 
-    /** Text, over the fill it reads on. */
-    private static final Map<String, String> TEXT_ON = new LinkedHashMap<>();
+    /** Text and the fill it reads on. */
+    private record Pair(String text, String fill) {}
 
-    static {
-        TEXT_ON.put("-nbfx-text-strong", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-text", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-text-muted", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-text-faint", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-accent-text", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-danger", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-output-success", "-nbfx-surface");
-        TEXT_ON.put("-nbfx-on-accent", "-nbfx-accent");
-        TEXT_ON.put("-nbfx-editor-text-error", "-nbfx-editor-bg");
-    }
+    private static final List<Pair> TEXT_ON = List.of(
+            new Pair("-nbfx-text-strong", "-nbfx-surface"),
+            new Pair("-nbfx-text", "-nbfx-surface"),
+            new Pair("-nbfx-text-muted", "-nbfx-surface"),
+            new Pair("-nbfx-text-faint", "-nbfx-surface"),
+            new Pair("-nbfx-accent-text", "-nbfx-surface"),
+            new Pair("-nbfx-danger", "-nbfx-surface"),
+            new Pair("-nbfx-output-success", "-nbfx-surface"),
+            new Pair("-nbfx-on-accent", "-nbfx-accent"),
+            // The row selected in a view that is not focused. Its text only: the colours of a
+            // change on that bar are below AA yet, and not held to it here.
+            new Pair("-nbfx-text-strong", "-nbfx-neutral"),
+            new Pair("-nbfx-editor-text-error", "-nbfx-editor-bg"));
 
     @Test
     public void theTextOfEveryBundledThemeReadsAtAA() throws IOException {
         List<String> failing = new ArrayList<>();
         for (String theme : THEMES) {
             Map<String, String> tokens = tokensOf(theme);
-            for (Map.Entry<String, String> pair : TEXT_ON.entrySet()) {
-                Color text = colorOf(tokens, pair.getKey());
-                Color fill = colorOf(tokens, pair.getValue());
-                double ratio = contrast(text, fill);
+            for (Pair pair : TEXT_ON) {
+                double ratio = contrast(colorOf(tokens, pair.text()), colorOf(tokens, pair.fill()));
                 if (ratio < AA) {
                     failing.add(String.format(Locale.ROOT, "%s: %s on %s is %.2f:1",
-                            theme, pair.getKey(), pair.getValue(), ratio));
+                            theme, pair.text(), pair.fill(), ratio));
                 }
             }
         }
@@ -109,9 +110,47 @@ public class ThemeContrastTest {
         assertEquals(4.54, contrast(Color.web("#767676"), Color.WHITE), 0.005);
     }
 
-    /** The accent is a fill; text in the accent colour takes -nbfx-accent-text, which a dark theme sets lighter. */
-    private static final Pattern ACCENT_AS_TEXT =
-            Pattern.compile("-fx-text-fill\\s*:\\s*-nbfx-accent\\s*;");
+    /**
+     * The accent is a fill; text in the accent colour takes -nbfx-accent-text, which a dark theme
+     * sets lighter. Found as the whole value of a property that paints text, however it is
+     * spaced, across lines, marked as important, or left without its semicolon at the end of a
+     * rule. {@code -fx-fill} is among them, as the paint of a {@code Text}: it is that of a shape
+     * too, and a shape meant to be in the accent is to be left out here by name when there is one.
+     */
+    private static final Pattern ACCENT_AS_TEXT = Pattern.compile(
+            "(?<![\\w-])(-fx-text-fill|-fx-fill|-fx-prompt-text-fill|-fx-highlight-text-fill"
+            + "|-fx-text-inner-color|-fx-text-base-color|-fx-text-background-color)"
+            + "\\s*:\\s*-nbfx-accent\\s*(?:!\\s*important\\s*)?(?=;|\\}|\\z)");
+
+    @Test
+    public void theAccentFillAsTextIsFoundHoweverItIsWritten() {
+        for (String text : List.of(
+                "-fx-text-fill: -nbfx-accent;",
+                "-fx-text-fill:-nbfx-accent;",
+                "-fx-text-fill  :\n        -nbfx-accent\n    ;",
+                "-fx-text-fill: -nbfx-accent !important;",
+                "-fx-text-fill: -nbfx-accent ! important ;",
+                ".link { -fx-text-fill: -nbfx-accent }",
+                "-fx-text-fill: -nbfx-accent",
+                "-fx-fill: -nbfx-accent;",
+                "-fx-prompt-text-fill: -nbfx-accent;",
+                "-fx-highlight-text-fill: -nbfx-accent;",
+                "-fx-text-inner-color: -nbfx-accent;",
+                "-fx-text-base-color: -nbfx-accent;",
+                "-fx-text-background-color: -nbfx-accent;")) {
+            assertTrue(text, ACCENT_AS_TEXT.matcher(text).find());
+        }
+        for (String fill : List.of(
+                "-fx-text-fill: -nbfx-accent-text;",
+                "-fx-text-fill: -nbfx-accent-hover;",
+                "-fx-background-color: -nbfx-accent;",
+                "-fx-border-color: -nbfx-accent;",
+                "-fx-highlight-fill: -nbfx-accent;",
+                "-fx-selection-bar: -nbfx-accent;",
+                "-nbfx-accent-text: -nbfx-accent;")) {
+            assertFalse(fill, ACCENT_AS_TEXT.matcher(fill).find());
+        }
+    }
 
     @Test
     public void noStylesheetDrawsTextWithTheAccentFill() throws IOException {
@@ -126,8 +165,9 @@ public class ThemeContrastTest {
                 for (Path css : files.filter(ThemeContrastTest::isStylesheet).toList()) {
                     String text = Files.readString(css, StandardCharsets.UTF_8)
                             .replaceAll("(?s)/\\*.*?\\*/", "");
-                    if (ACCENT_AS_TEXT.matcher(text).find()) {
-                        offenders.add(root.relativize(css).toString());
+                    Matcher found = ACCENT_AS_TEXT.matcher(text);
+                    while (found.find()) {
+                        offenders.add(root.relativize(css) + ": " + found.group(1));
                     }
                 }
             }

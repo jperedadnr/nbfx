@@ -53,6 +53,8 @@ org.netbeans.api.nbfx.editor.EditorAnnotation
 org.netbeans.api.nbfx.editor.EditorAnnotationProvider
 org.netbeans.api.nbfx.editor.EditorContext
 org.netbeans.api.nbfx.editor.EditorDocument
+org.netbeans.api.nbfx.editor.EditorMark
+org.netbeans.api.nbfx.editor.EditorMarks
 org.netbeans.api.nbfx.editor.EditorPreview
 org.netbeans.api.nbfx.editor.EditorService
 org.netbeans.api.nbfx.editor.EditorSettings
@@ -78,6 +80,7 @@ org.netbeans.api.nbfx.layer.LayerEntry
 org.netbeans.api.nbfx.layer.LayerInstances
 org.netbeans.api.nbfx.layer.LayerPaths
 org.netbeans.api.nbfx.layer.LayerRegistration
+org.netbeans.api.nbfx.multiview.MultiViews
 org.netbeans.api.nbfx.nodes.PropertiesProvider
 org.netbeans.api.nbfx.nodes.PropertyListener
 org.netbeans.api.nbfx.nodes.PropertyModel
@@ -198,6 +201,10 @@ org.netbeans.spi.nbfx.editor.CachingBreadcrumbsProvider
 org.netbeans.spi.nbfx.editor.CompletionImportSupport
 org.netbeans.spi.nbfx.editor.DocumentRestorer
 org.netbeans.spi.nbfx.editor.SyntaxDecoratorFactory
+org.netbeans.spi.nbfx.multiview.MultiViewDescription
+org.netbeans.spi.nbfx.multiview.MultiViewElement
+org.netbeans.spi.nbfx.multiview.MultiViewElementCallback
+org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration
 org.netbeans.spi.nbfx.shell.WindowPane
 org.netbeans.spi.nbfx.shell.WindowPaneContext
 org.netbeans.spi.nbfx.shell.WindowPaneFactory

@@ -251,6 +251,31 @@ public class DiffPaneTest {
         JavaFxTestSupport.onFx(document::dispose);
     }
 
+    @Test
+    public void aDiffOfTwoTextsIsOfTheFileItEditsAndOfNoneWhileItOnlyShows() throws Exception {
+        org.openide.filesystems.FileObject file =
+                org.openide.filesystems.FileUtil.createMemoryFileSystem().getRoot().createData("A.txt");
+        DiffSource head = DiffSource.of("HEAD", "A.txt", "a\n");
+
+        // Only shown: of nothing a project could have.
+        DiffPane shown = pane("a\n", "b\n");
+        assertNull(shown.subject());
+
+        // Edited: of that file, which is what its tab is closed with a project by.
+        DiffPane edited = pane(head, DiffSource.editable("Working Tree", file, "b\n"));
+        assertEquals(file, edited.subject());
+        DiffDocument document = new DiffDocument("key", "A.txt [ Diff ]", edited);
+        assertEquals(file, document.getLookup().lookup(org.openide.filesystems.FileObject.class));
+        // On the left, when that is the side edited.
+        JavaFxTestSupport.onFx(() -> edited.setSources(DiffSource.editable("Working Tree", file, "b\n"), head));
+        assertEquals(file, document.getLookup().lookup(org.openide.filesystems.FileObject.class));
+        // And of what it shows by now, once that is two texts.
+        JavaFxTestSupport.onFx(() -> edited.setSources(head, DiffSource.of("Index", "A.txt", "b\n")));
+        assertNull(document.getLookup().lookup(org.openide.filesystems.FileObject.class));
+        JavaFxTestSupport.onFx(document::dispose);
+        JavaFxTestSupport.onFx(shown::dispose);
+    }
+
     private static DiffPane pane(String left, String right) throws Exception {
         return pane(DiffSource.of("HEAD", "A.txt", left), DiffSource.of("Working Tree", "A.txt", right));
     }

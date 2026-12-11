@@ -20,18 +20,22 @@ package org.netbeans.modules.nbfx.project.context;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
+import javafx.application.Platform;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.project.ProjectRegistry;
 import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
 
 /**
@@ -107,6 +111,10 @@ public final class ProjectEditorScope {
      * and every tab of a document of no file that is of something in it - a diff, a history. The
      * documents are resolved before closing, so a project that is already being closed still
      * closes them.
+     * <p>
+     * A document that was asked to be opened just before - a history, whose tab is attached in a
+     * later step - is not among the open ones yet: what is of the project among those that got
+     * there by the step after this one is closed then, and not left behind by its project.
      *
      * @param projectPath the project path, or {@code null} for documents that belong to no project
      */
@@ -115,6 +123,7 @@ public final class ProjectEditorScope {
         if (contentManager == null) {
             return;
         }
+        closeArriving(projectPath);
         Set<FileObject> files = new LinkedHashSet<>();
         List<EditorDocument> ofNoFile = new ArrayList<>();
         for (EditorDocument document : documentsOf(projectPath)) {
@@ -130,5 +139,50 @@ public final class ProjectEditorScope {
         for (EditorDocument document : ofNoFile) {
             contentManager.closeDocument(document);
         }
+    }
+
+    /** Runs a step later, on the FX thread; other than that in tests, which have no such thread. */
+    static Consumer<Runnable> later = Platform::runLater;
+
+    /**
+     * Has what is of the project at {@code projectPath} closed, among the documents that are open
+     * a step from now and are not yet: those on their way to a tab as their project closes.
+     */
+    private static void closeArriving(String projectPath) {
+        EditorContext context = Lookup.getDefault().lookup(EditorContext.class);
+        ProjectRegistry registry = Lookup.getDefault().lookup(ProjectRegistry.class);
+        OpenProject project = registry == null || projectPath == null ? null : registry.find(projectPath);
+        FileObject root = project == null ? null : project.getRoot();
+        if (context == null || root == null) {
+            return;
+        }
+        Set<EditorDocument> open = Collections.newSetFromMap(new IdentityHashMap<>());
+        open.addAll(context.getDocuments());
+        later.accept(() -> {
+            ContentManager contentManager = Lookup.getDefault().lookup(ContentManager.class);
+            if (contentManager == null) {
+                return;
+            }
+            for (EditorDocument document : List.copyOf(context.getDocuments())) {
+                if (open.contains(document)) {
+                    continue;
+                }
+                // The project is closed by now, and owns nothing: of it by where it is, unless
+                // a project that is still open - one inside it - has it as its own.
+                FileObject subject = subjectOf(document);
+                if (subject == null || !(subject.equals(root) || FileUtil.isParentOf(root, subject))) {
+                    continue;
+                }
+                OpenProject owner = registry.ownerOf(subject);
+                if (owner != null && !projectPath.equals(owner.getPath())) {
+                    continue;
+                }
+                if (document.getFileObject() != null) {
+                    contentManager.closeFile(document.getFileObject());
+                } else {
+                    contentManager.closeDocument(document);
+                }
+            }
+        });
     }
 }

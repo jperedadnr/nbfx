@@ -24,13 +24,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.project.OpenProject;
+import org.netbeans.api.nbfx.project.ProjectSourceRoots;
+import org.netbeans.api.nbfx.project.SourceRoot;
 import org.netbeans.modules.nbfx.project.context.ProjectContext;
 import org.netbeans.spi.nbfx.editor.DocumentRestorer;
 import org.openide.filesystems.FileObject;
@@ -186,6 +190,15 @@ final class GitHistoryView {
      * file in no working tree. Must run on the JavaFX Application Thread.
      */
     static void show(FileObject file) {
+        // The history of a file is one of the views of its editor tab, where the editor area
+        // has them: the tab is opened on it, or brought to the front with it. A folder or a
+        // project has no editor, and a history in a tab of its own, as a file has where its
+        // tab has no such view.
+        ContentManager content = Lookup.getDefault().lookup(ContentManager.class);
+        if (file != null && file.isData() && content != null
+                && content.openElement(file, GitHistoryElement.ID)) {
+            return;
+        }
         File onDisk = file == null ? null : FileUtil.toFile(file);
         OpenProject project = file == null ? null : ProjectContext.projectOf(file);
         // A project is called as the IDE calls it, not as its folder.
@@ -226,6 +239,93 @@ final class GitHistoryView {
         root.relativize(real.toPath()).forEach(part -> names.add(part.toString()));
         String path = String.join("/", names);
         return new Scope(root, path, name != null ? name : file.getName());
+    }
+
+    /** What the repository at {@code root} is called: as its folder. */
+    private static String nameOf(Path root) {
+        return root.getFileName() == null ? root.toString() : root.getFileName().toString();
+    }
+
+    private static File folderOf(Path root, String path) {
+        return path.isEmpty() ? root.toFile() : root.resolve(path).toFile();
+    }
+
+    /**
+     * What the history of the folder at {@code path} in the repository at {@code root} is of;
+     * that of the whole repository for an empty path. Called as the folder, or as the project
+     * whose folder it is, as one asked for in the Projects tree is. The folder is taken as it is
+     * written: it is on the way to something the repository holds, and may be on no disk any more.
+     */
+    static Scope scopeOfFolder(Path root, String path) {
+        File folder = folderOf(root, path);
+        FileObject file = FileUtil.toFileObject(FileUtil.normalizeFile(folder));
+        OpenProject project = file == null ? null : ProjectContext.projectOf(file);
+        boolean isProject = project != null && folder.toPath().equals(GitMenus.folderOf(project));
+        String name = isProject ? project.getDisplayName()
+                : path.isEmpty() ? nameOf(root) : path.substring(path.lastIndexOf('/') + 1);
+        return new Scope(root, path, name);
+    }
+
+    /**
+     * The folders on the way to {@code path}, in the repository at {@code root}, that are between
+     * its project and the sources it is in - {@code src/main/java} - by their way in the
+     * repository; none for what is in no sources of a project that is open.
+     */
+    private static Set<String> sourceFolders(Path root, String path) {
+        ProjectSourceRoots roots = Lookup.getDefault().lookup(ProjectSourceRoots.class);
+        if (roots == null || path.isEmpty()) {
+            return Set.of();
+        }
+        // What is there of it on the disk: the file, or the nearest folder left of one deleted.
+        FileObject file = null;
+        for (Path at = root.resolve(path); file == null && at != null && at.startsWith(root); at = at.getParent()) {
+            file = FileUtil.toFileObject(FileUtil.normalizeFile(at.toFile()));
+        }
+        SourceRoot in = file == null ? null : roots.describe(file);
+        OpenProject project = in == null ? null : ProjectContext.projectOf(in.root());
+        File sources = in == null ? null : FileUtil.toFile(in.root());
+        Path folder = project == null ? null : GitMenus.folderOf(project);
+        if (sources == null || folder == null) {
+            return Set.of();
+        }
+        return between(wayIn(root, real(folder.toFile()).toPath()), wayIn(root, real(sources).toPath()), path);
+    }
+
+    /** The way of {@code folder} in {@code root}; empty for the root, {@code null} outside it. */
+    private static String wayIn(Path root, Path folder) {
+        if (!folder.startsWith(root)) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        if (!folder.equals(root)) {
+            root.relativize(folder).forEach(part -> names.add(part.toString()));
+        }
+        return String.join("/", names);
+    }
+
+    /**
+     * The folders under {@code project} down to {@code sources}, that one too, each by its way:
+     * what is left out of the way to {@code path}. None unless the path is inside the sources and
+     * those inside the project: the folder a history is of is always said. A project that is not
+     * in the repository - the repository is inside it - counts as its top.
+     *
+     * @param project the way of the folder of the project, or {@code null} for one outside
+     * @param sources the way of the folder of the sources, or {@code null} for one outside
+     */
+    static Set<String> between(String project, String sources, String path) {
+        String top = project == null ? "" : project;
+        if (sources == null || sources.isEmpty() || !path.startsWith(sources + "/")
+                || !(top.isEmpty() || sources.startsWith(top + "/"))) {
+            return Set.of();
+        }
+        Set<String> between = new HashSet<>();
+        for (int end = sources.length(); end > top.length(); end = sources.lastIndexOf('/', end - 1)) {
+            between.add(sources.substring(0, end));
+            if (sources.lastIndexOf('/', end - 1) < 0) {
+                break;
+            }
+        }
+        return between;
     }
 
     /** {@code file} as the disk has it, or as it is given where the disk cannot tell. */
@@ -297,11 +397,65 @@ final class GitHistoryView {
 
     /** As {@link #document(Scope)}, with what to run when its tab is closed. */
     private static GitHistoryDocument document(Scope scope, File asked, Runnable onClose) {
-        GitHistoryPane pane = new GitHistoryPane(scope.root(), scope.paths());
+        History history = history(scope);
+        return new GitHistoryDocument(scope, title(scope), history.pane(), asked, () -> {
+            // Closed with its tab, which closed the pane: the patch being written is given up,
+            // and nothing more is told.
+            history.actions().dispose();
+            onClose.run();
+        });
+    }
+
+    /**
+     * The history of a scope as it is shown, in a tab of its own or as a view of the tab of a
+     * file: its pane, and what goes on with its commits.
+     *
+     * @param pane the pane, which searches the history at once
+     * @param actions what is done with a commit, and with what one left half way
+     */
+    record History(GitHistoryPane pane, GitCommitActions actions) {
+
+        /** Shown again after it was out of sight: what was left half way may be over by now. */
+        void shownAgain() {
+            actions.refreshUnfinished();
+        }
+
+        /**
+         * Closed with what shows it: the patch being written is given up, and what is being
+         * read for the pane with it.
+         */
+        void close() {
+            try {
+                pane.dispose();
+            } finally {
+                actions.dispose();
+            }
+        }
+    }
+
+    /** The pane of the history of {@code scope}, with its actions, which searches it at once. */
+    static History history(Scope scope) {
+        return history(scope, false);
+    }
+
+    /**
+     * As {@link #history(Scope)}.
+     *
+     * @param ofFile whether {@code scope} is a file whose history is shown in its editor tab:
+     *        its commits over the diff of the one selected, see {@link GitHistoryPane#ofFile}
+     */
+    static History history(Scope scope, boolean ofFile) {
+        GitHistoryPane pane = ofFile && !scope.path().isEmpty() ? GitHistoryPane.ofFile(scope.root(), scope.path())
+                : new GitHistoryPane(scope.root(), scope.paths());
         // What an action did is shown: the history is searched again, and the Projects and Files
         // trees mark their files anew - a checkout or a cherry-pick leaves other files changed.
         GitCommitActions actions = new GitCommitActions(scope.root(),
                 () -> GitStatusCache.getDefault().refresh(scope.root()), pane::search);
+        if (pane.isOfFile()) {
+            // All there is to search by - the options, the summary, the other files of a commit -
+            // is in Show History, in a tab of its own.
+            pane.setOnSearchHistory(() -> open(scope, scope.root().resolve(scope.path()).toFile()));
+        }
         pane.setCommitActions(actions::actions);
         // A cherry-pick or a revert left half way is said above the commits, with what goes on
         // with it or gives it up: as the view opens, after each action, and when the view is
@@ -315,13 +469,13 @@ final class GitHistoryView {
                 actions.refreshUnfinished();
             }
         });
+        // The folders on the way to what it is of, each with a history of its own: opened in its
+        // own tab, or brought to the front, as one asked for anywhere else is.
+        pane.setPathOpener(nameOf(scope.root()), path -> open(scopeOfFolder(scope.root(), path),
+                folderOf(scope.root(), path)), sourceFolders(scope.root(), scope.path()));
         // As the last history was left: the summary or the diff, and how the diff is laid out.
         GitHistorySettings.attach(pane);
-        return new GitHistoryDocument(scope, title(scope), pane, asked, () -> {
-            // Closed with its tab: the patch being written is given up, and nothing more is told.
-            actions.dispose();
-            onClose.run();
-        });
+        return new History(pane, actions);
     }
 
     /**

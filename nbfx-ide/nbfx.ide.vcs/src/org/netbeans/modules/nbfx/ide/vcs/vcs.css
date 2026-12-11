@@ -19,13 +19,19 @@
 
 /* Versioning view */
 
+/* The row over the files: the buttons, and the branch at its end. */
+.git-toolbar-row {
+    -fx-alignment: center-left;
+    -fx-padding: 0 4 0 0;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
 .tool-bar.git-toolbar {
-    -fx-padding: 2 4 2 2;
+    -fx-padding: 2 0 2 2;
     -fx-spacing: 1;
     -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-border-color: transparent transparent -nbfx-border transparent;
-    -fx-border-width: 0 0 1 0;
 }
 
 .tool-bar.git-toolbar > .container > .separator:vertical {
@@ -73,12 +79,12 @@
     -fx-opacity: 0.4;
 }
 
-.tool-bar.git-toolbar > .container > .git-branch {
+.git-toolbar-row > .git-branch {
     -fx-text-fill: derive(-fx-text-base-color, 30%);
     -fx-padding: 0 4 0 8;
 }
 
-.tool-bar.git-toolbar > .container > .git-notice {
+.git-toolbar-row > .git-notice {
     -fx-text-fill: -nbfx-editor-text-error;
     -fx-padding: 0 4 0 8;
 }

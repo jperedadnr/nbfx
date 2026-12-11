@@ -885,7 +885,7 @@ public class DiffPaneEditorsTest {
     }
 
     @Test
-    public void aPanelShowsNoSideThatIsEdited() throws Exception {
+    public void aPanelEditsTheRightSideAndNoOther() throws Exception {
         MockServices.setServices(Editors.class, Content.class);
         File onDisk = File.createTempFile("nbfx-diff-panel", ".txt");
         try {
@@ -896,9 +896,16 @@ public class DiffPaneEditorsTest {
 
             JavaFxTestSupport.onFx(() -> {
                 assertThrows(IllegalArgumentException.class,
-                        () -> panel.show(new DiffPair(head("a\n"), DiffSource.editable("Working Tree", file, "a\n"))));
+                        () -> panel.show(new DiffPair(DiffSource.editable("Working Tree", file, "a\n"), head("a\n"))));
                 assertNull(panel.pane());
+                assertFalse(panel.canRevertAllProperty().get());
+                // On the right it is edited, in an editor of the file.
+                panel.show(new DiffPair(head("a\n"), DiffSource.editable("Working Tree", file, "a\n")));
+                assertTrue(panel.pane().isEditable());
+                assertTrue(DiffPanel.revertAllIcon() != null);
+                assertEquals("Revert All Blocks in This File", DiffPanel.revertAllText());
                 panel.dispose();
+                assertFalse(panel.canRevertAllProperty().get());
             });
         } finally {
             onDisk.delete();

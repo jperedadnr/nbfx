@@ -104,6 +104,34 @@ final class GitCommitDiff {
         return new DiffPair(left, right, GitDiff.modeNote(root, from, to, false, cancelled));
     }
 
+    /**
+     * The two sides of a file as a commit left it and as it is now: the file of {@code change}
+     * in {@code commit} on the left, and the file at {@code current} in the working tree on the
+     * right, as NetBeans' Diff to Current. A file the commit deleted has nothing on the left, and
+     * one that is no longer on disk nothing on the right. The file on disk is edited in the diff,
+     * as the working tree is in the Diff view. Reads the disk and runs git: not for
+     * the FX thread.
+     *
+     * @param current the path of the file now, relative to {@code root}
+     * @throws CancellationException when {@code cancelled} answered {@code true}
+     */
+    static DiffPair toCurrent(Path root, Commit commit, Change change, String current, BooleanSupplier cancelled) {
+        giveUpIf(cancelled);
+        Charset now = GitDiff.workingCharset(root.resolve(current));
+        Charset then = change.path().equals(current) ? now : GitDiff.workingCharset(root.resolve(change.path()));
+        giveUpIf(cancelled);
+        GitContent from = change.kind() == VcsChangeKind.DELETED ? new GitContent.Missing()
+                : read(root, commit.id(), change.path(), then, cancelled);
+        giveUpIf(cancelled);
+        GitContent to = GitContentReader.workingTree(root.resolve(current), now, GitDiff.MOST_BYTES, cancelled);
+        DiffSource left = GitDiff.source(title(change.path(), from instanceof GitContent.Missing ? null : commit.id()),
+                name(change.path()), from).withPath(change.path());
+        // The file itself, to edit in the diff: what is typed there is typed in its Source too.
+        DiffSource right = GitDiff.workingTree(NbBundle.getMessage(GitCommitDiff.class, "Git.history.diff.current"),
+                root, name(current), current, to);
+        return new DiffPair(left, right, GitDiff.modeNote(root, from, to, true, cancelled));
+    }
+
     private static void giveUpIf(BooleanSupplier cancelled) {
         if (cancelled.getAsBoolean()) {
             throw new CancellationException();

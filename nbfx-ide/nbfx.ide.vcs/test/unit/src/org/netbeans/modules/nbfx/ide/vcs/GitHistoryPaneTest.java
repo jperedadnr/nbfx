@@ -29,6 +29,7 @@ import java.util.function.BooleanSupplier;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Label;
@@ -67,6 +68,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -91,6 +93,9 @@ public class GitHistoryPaneTest {
     private volatile String diffFailure;
     /** While set, a search is ended as if from outside: given up without the pane having asked. */
     private volatile boolean interrupted;
+    /** While set, the other files of a commit, or the two sides of a file, are ended the same way. */
+    private volatile boolean changesInterrupted;
+    private volatile boolean diffInterrupted;
     private static final String FAILED_DIFF = "The file could not be read: fatal: bad object\nClick its row, or press Enter on it, to try again.";
     /** While set, the two sides of a file are not answered: they wait to be given up. */
     private volatile boolean diffHeld;
@@ -150,6 +155,129 @@ public class GitHistoryPaneTest {
         await(() -> pane.rows().size() == 3 && pane.rows().get(2) instanceof MoreRow);
         assertEquals(3, asked.size());
         assertTrue(asked.toString(), asked.get(2).endsWith(" skip 0"));
+    }
+
+    @Test
+    public void theWayToThePathOfAHistoryIsALinkForEachFolderOnIt() throws Exception {
+        GitHistoryPane pane = show(List.of("src/main/java/app/App.java"));
+        List<String> opened = new ArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            pane.setPathOpener("repo", opened::add);
+            pane.applyCss();
+            pane.layout();
+            GitHistoryPathWay way = pane.pathWay();
+            // With the room for all of it, which the bar may not have.
+            double whole = way.prefWidth(-1);
+            way.resize(whole, way.prefHeight(-1));
+            way.layout();
+            // The repository and each folder down to the file, and the file, which is no link:
+            // its history is the one shown.
+            assertEquals(List.of("repo", "src", "main", "java", "app"),
+                    way.links().stream().map(Hyperlink::getText).toList());
+            assertEquals("repo / src / main / java / app / App.java", way.shown());
+            // What the path alone told is still told, and each link says what it opens.
+            assertEquals("src/main/java/app/App.java", pane.pathsNote());
+            assertEquals("Only commits that changed src/main/java/app/App.java", way.getAccessibleText());
+            assertEquals("Show the history of src/main", way.links().get(2).getTooltip().getText());
+            assertEquals("Show the history of repo", way.links().get(0).getAccessibleText());
+
+            // Each is handed as the way of its folder in the repository; none for the repository.
+            way.links().get(2).fire();
+            way.links().get(0).fire();
+            way.links().get(4).fire();
+            assertEquals(List.of("src/main", "", "src/main/java/app"), opened);
+            assertFalse(way.links().get(2).isVisited());
+
+            // With less room than the way is long, whole folders give way from the repository
+            // on, said by three dots: the folders next to the file are the ones gone to most.
+            assertEquals(0, way.minWidth(-1), 0);
+            // The room of the dots and of the last two folders with the file, whatever the font
+            // the names are written in: the dots first, then the links and what parts them.
+            List<Node> laid = way.getChildren();
+            double room = Math.ceil(laid.get(0).prefWidth(-1));
+            for (Node part : laid.subList(laid.size() - 5, laid.size())) {
+                room += Math.ceil(part.prefWidth(-1));
+            }
+            way.resize(room + 1, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 java / app / App.java", way.shown());
+            assertFalse(way.links().get(0).isVisible());
+            // A folder that has not its whole room is left out whole: not cut.
+            way.resize(room - 2, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 app / App.java", way.shown());
+            // With room for the file alone, it is what is left; with less, it is still there.
+            way.resize(1, way.prefHeight(-1));
+            way.layout();
+            assertEquals("\u2026 App.java", way.shown());
+            // And all of it again with the room for it.
+            way.resize(whole, way.prefHeight(-1));
+            way.layout();
+            assertEquals("repo / src / main / java / app / App.java", way.shown());
+        });
+
+        // The folders between a project and its sources are left out, where they are said to be:
+        // the way goes from the project to the package. They are still what a link opens.
+        GitHistoryPane inSources = show(List.of("launcher/src/main/java/app/App.java"));
+        JavaFxTestSupport.onFx(() -> {
+            opened.clear();
+            inSources.setPathOpener("repo", opened::add,
+                    java.util.Set.of("launcher/src", "launcher/src/main", "launcher/src/main/java"));
+            GitHistoryPathWay way = inSources.pathWay();
+            way.resize(way.prefWidth(-1), way.prefHeight(-1));
+            way.layout();
+            assertEquals("repo / launcher / app / App.java", way.shown());
+            way.links().get(2).fire();
+            way.links().get(1).fire();
+            assertEquals(List.of("launcher/src/main/java/app", "launcher"), opened);
+        });
+
+        // A file at the top of the repository has the repository before it.
+        GitHistoryPane top = show(List.of("build.xml"));
+        JavaFxTestSupport.onFx(() -> {
+            top.setPathOpener("repo", opened::add);
+            assertEquals("repo / build.xml", top.pathWay().shown());
+        });
+        // Several paths have no one way, and are said as they were; the whole repository has none.
+        GitHistoryPane ofThree = show(List.of("src", "docs", "build.xml"));
+        GitHistoryPane ofAll = show(List.of());
+        JavaFxTestSupport.onFx(() -> {
+            ofThree.setPathOpener("repo", opened::add);
+            ofAll.setPathOpener("repo", opened::add);
+            assertNull(ofThree.pathWay());
+            assertNull(ofAll.pathWay());
+            assertEquals("src and 2 more", ofThree.pathsNote());
+        });
+    }
+
+    @Test
+    public void aHistoryOfSomePathsSaysThatItsCommitsAreThoseOfThemOnly() throws Exception {
+        GitHistoryPane ofOne = show(List.of("src"));
+        // The path alone in the bar, which has little room: what it means is told when pointed at.
+        assertEquals("src", JavaFxTestSupport.onFx(ofOne::pathsNote));
+        assertEquals("Only commits that changed src", JavaFxTestSupport.onFx(ofOne::pathsNoteTold));
+        GitHistoryPane ofThree = show(List.of("src", "docs", "build.xml"));
+        assertEquals("src and 2 more", JavaFxTestSupport.onFx(ofThree::pathsNote));
+        assertEquals("Only commits that changed src\ndocs\nbuild.xml", JavaFxTestSupport.onFx(ofThree::pathsNoteTold));
+        // Of the whole repository: every commit is listed, and nothing is said of paths.
+        GitHistoryPane ofAll = show(List.of());
+        assertEquals(null, JavaFxTestSupport.onFx(ofAll::pathsNote));
+        assertEquals(null, JavaFxTestSupport.onFx(ofAll::pathsNoteTold));
+    }
+
+    @Test
+    public void showMoreAsksFromWhereTheSearchStartedNotFromWhereTheBranchIsByNow() throws Exception {
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(NEWEST, MIDDLE), true, NEWEST.id()));
+        await(() -> pane.rows().size() == 3);
+
+        JavaFxTestSupport.onFx(pane::showMore);
+        await(() -> pane.rows().size() == 3 && !(pane.rows().get(2) instanceof MoreRow));
+
+        assertEquals(new Criteria(NEWEST.id(), "", "", "", "", 50, true, List.of("src")) + " skip 2", asked.get(1));
+        // Searched again, it is of the branch as it is then.
+        JavaFxTestSupport.onFx(pane::search);
+        await(() -> asked.size() == 3);
+        assertEquals(new Criteria("", "", "", "", "", 50, true, List.of("src")) + " skip 0", asked.get(2));
     }
 
     @Test
@@ -271,14 +399,14 @@ public class GitHistoryPaneTest {
             await(() -> pane.rows().size() == 3);
 
             assertEquals(written, List.of(new Criteria("", "", "", "", "", 50, true, List.of()) + " skip 0"), asked);
-            assertFalse(written,
-                    JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+            assertTrue(written,
+                    JavaFxTestSupport.onFx(() -> pane.showAll().isDisabled() && pane.showAll().isSelected()));
         }
         // A folder is not it, nor one that only starts as it is written.
         asked.clear();
         GitHistoryPane ofFolder = show(List.of("./src"));
         await(() -> ofFolder.rows().size() == 3);
-        assertTrue(JavaFxTestSupport.onFx(() -> ofFolder.showAll().isVisible()));
+        assertTrue(JavaFxTestSupport.onFx(() -> !ofFolder.showAll().isDisabled() && !ofFolder.showAll().isSelected()));
     }
 
     @Test
@@ -618,10 +746,91 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             ListCell<?> cell = cell(pane, 0);
-            // Opened, it takes the lines it needs.
-            assertTrue(cell.getHeight() + " over " + closed, cell.getHeight() > closed * 2);
+            // Opened, its first line takes the lines it needs.
+            assertTrue(cell.getHeight() + " over " + closed, cell.getHeight() > closed);
             assertTrue(cell.getWidth() <= pane.list().getWidth());
             assertTrue(cell.getAccessibleText(), cell.getAccessibleText().endsWith(", expanded"));
+        });
+    }
+
+    @Test
+    public void theRestOfAMessageIsShownWhenAskedForAndNotByItself() throws Exception {
+        String rest = "* one change\n\n* another\n\n* a third\n\n* a fourth\n\n* a fifth\n\n* and one more";
+        Commit wordy = commit("4444444ddd", "Ada Lovelace", "Many things at once\n\n" + rest, APP);
+        Commit terse = commit("5555555eee", "Ada Lovelace", "One line", APP);
+        GitHistoryPane pane = show(List.of("src"), new GitHistory(List.of(wordy, terse), false));
+        await(() -> pane.rows().size() == 2);
+
+        double[] opened = new double[1];
+        JavaFxTestSupport.onFx(() -> {
+            pane.list().getSelectionModel().select(0);
+            pane.toggle(wordy);
+            pane.toggle(terse);
+            pane.applyCss();
+            pane.layout();
+            // Opened, a commit shows its first line and its files: the rest of what it says
+            // would put them far below, and is one link away.
+            ListCell<?> cell = cell(pane, 0);
+            Hyperlink link = (Hyperlink) cell.lookup(".git-history-message-link");
+            assertTrue(link.isVisible());
+            assertEquals("Show the whole message", link.getText());
+            assertFalse(texts(cell).stream().anyMatch(text -> text.getText().contains("another")));
+            assertFalse(pane.isWholeMessage(wordy));
+            opened[0] = cell.getHeight();
+            // Not a stop of its own for the keyboard, as the other links of a row are not.
+            assertFalse(link.isFocusTraversable());
+            // A message of one line has nothing more to show.
+            ListCell<?> other = pane.list().lookupAll(".list-cell").stream().map(node -> (ListCell<?>) node)
+                    .filter(each -> each.getItem() instanceof CommitRow row && row.commit() == terse).findFirst()
+                    .orElseThrow();
+            assertFalse(other.lookup(".git-history-message-link").isVisible());
+            link.fire();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            ListCell<?> cell = cell(pane, 0);
+            assertTrue(pane.isWholeMessage(wordy));
+            assertTrue(texts(cell).stream().anyMatch(text -> text.getText().equals(rest)));
+            assertTrue(cell.getHeight() + " over " + opened[0], cell.getHeight() > opened[0] * 2);
+            Hyperlink link = (Hyperlink) cell.lookup(".git-history-message-link");
+            assertEquals("Show the first line only", link.getText());
+            // The commit is as it was: opened, with its file under it, and selected.
+            assertEquals(new CommitRow(wordy, true), pane.rows().get(0));
+            assertEquals(new FileRow(wordy, APP), pane.rows().get(1));
+            assertEquals(new CommitRow(wordy, true), pane.list().getSelectionModel().getSelectedItem());
+            link.fire();
+        });
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            assertFalse(pane.isWholeMessage(wordy));
+            assertEquals(opened[0], cell(pane, 0).getHeight(), 0.5);
+
+            // With the keyboard: Right goes one step further in than opened, and Left comes back
+            // by that step before it closes the commit.
+            press(pane, KeyCode.RIGHT);
+            assertTrue(pane.isWholeMessage(wordy));
+            assertEquals(new CommitRow(wordy, true), pane.rows().get(0));
+            press(pane, KeyCode.LEFT);
+            assertFalse(pane.isWholeMessage(wordy));
+            assertEquals(new CommitRow(wordy, true), pane.rows().get(0));
+            press(pane, KeyCode.LEFT);
+            assertEquals(new CommitRow(wordy, false), pane.rows().get(0));
+
+            // Closed with its message whole, and opened again: its first line, as any other.
+            pane.toggle(wordy);
+            pane.setWholeMessage(wordy, true);
+            assertTrue(pane.isWholeMessage(wordy));
+            pane.toggle(wordy);
+            pane.toggle(wordy);
+            assertFalse(pane.isWholeMessage(wordy));
+            // Nor is anything shown whole of one that is not opened, or that has one line.
+            pane.toggle(wordy);
+            pane.setWholeMessage(wordy, true);
+            pane.setWholeMessage(terse, true);
+            assertFalse(pane.isWholeMessage(wordy));
+            assertFalse(pane.isWholeMessage(terse));
         });
     }
 
@@ -657,8 +866,14 @@ public class GitHistoryPaneTest {
                 asked.get(1));
         // A new search starts with every commit closed.
         assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.rows().get(0)));
-        // The whole repository has no other files to show: none are offered.
-        assertFalse(JavaFxTestSupport.onFx(() -> pane.showAll().isVisible() || pane.showAll().isManaged()));
+        // The whole repository has no other files to show: all are, which is said in the place
+        // of the choice, and is not one to make - the bar is the same from a history to the next.
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.showAll().isVisible() && pane.showAll().isManaged());
+            assertTrue(pane.showAll().isDisabled() && pane.showAll().isSelected());
+            assertEquals("All files of each revision are shown: this is the history of the whole repository",
+                    pane.showAll().getTooltip().getText());
+        });
         // The options are closed until asked for, and say once what From and To take.
         JavaFxTestSupport.onFx(() -> {
             assertFalse(pane.options().isExpanded());
@@ -794,7 +1009,7 @@ public class GitHistoryPaneTest {
 
     /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
     private static List<MenuItem> menuAt(GitHistoryPane pane, Node node) {
-        pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+        Event.fireEvent(pane.list(), new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
                 0, 0, 0, 0, node == null, new PickResult(node == null ? pane.list() : node, 0, 0)));
         return List.copyOf(pane.list().getContextMenu().getItems());
     }
@@ -1193,6 +1408,81 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void theKeyboardMovedElsewhereAfterTheViewIsSwitchedIsLeftWhereItWasMoved() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            pane.list().requestFocus();
+            pane.setDiffMode(true);
+            // The table has it as the switch is made, laid out for it: it does not wait to, and
+            // so takes it from nothing it is moved to after.
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+            pane.filterText().requestFocus();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+        // Nor a step later, with the window drawn again.
+        JavaFxTestSupport.onFx(() -> assertEquals(pane.filterText(), pane.getScene().getFocusOwner()));
+
+        JavaFxTestSupport.onFx(() -> {
+            // And back to the summary, the same.
+            pane.table().view().requestFocus();
+            pane.setDiffMode(false);
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+            pane.filterText().requestFocus();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
+    public void onTheButtonsOfTheTwoViewsLeftAndRightSwitchAndDownGoesToTheCommits() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.applyCss();
+            pane.layout();
+            pane.summaryModeButton().requestFocus();
+            // Right shows the diff, and the keyboard is on its button: Left shows the summary again.
+            press(pane.summaryModeButton(), KeyCode.RIGHT);
+            assertTrue(pane.isDiffMode());
+            assertEquals(pane.diffModeButton(), pane.getScene().getFocusOwner());
+            press(pane.diffModeButton(), KeyCode.LEFT);
+            assertFalse(pane.isDiffMode());
+            assertEquals(pane.summaryModeButton(), pane.getScene().getFocusOwner());
+
+            // Up and Down do not: Up goes nowhere, and Down to the commits below.
+            press(pane.summaryModeButton(), KeyCode.UP);
+            assertFalse(pane.isDiffMode());
+            assertEquals(pane.summaryModeButton(), pane.getScene().getFocusOwner());
+            press(pane.summaryModeButton(), KeyCode.DOWN);
+            assertFalse(pane.isDiffMode());
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+
+            // The same from the button of the diff, to its table.
+            pane.summaryModeButton().requestFocus();
+            press(pane.summaryModeButton(), KeyCode.RIGHT);
+            pane.applyCss();
+            pane.layout();
+            press(pane.diffModeButton(), KeyCode.UP);
+            assertTrue(pane.isDiffMode());
+            assertEquals(pane.diffModeButton(), pane.getScene().getFocusOwner());
+            press(pane.diffModeButton(), KeyCode.DOWN);
+            assertTrue(pane.isDiffMode());
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    private static void press(Node on, KeyCode code) {
+        Event.fireEvent(on, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
+        Event.fireEvent(on, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", code, false, false, false, false));
+    }
+
+    @Test
     public void theRowsOfTheTableSayWhatTheyAreOfAndNothingOfARowBefore() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
@@ -1291,7 +1581,7 @@ public class GitHistoryPaneTest {
 
     /** The menu asked for with the mouse over {@code node}; with the keyboard for {@code null}. */
     private static List<String> tableMenuAt(TreeTableView<Row> view, Node node) {
-        view.getOnContextMenuRequested().handle(new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+        Event.fireEvent(view, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
                 0, 0, 0, 0, node == null, new PickResult(node == null ? view : node, 0, 0)));
         return view.getContextMenu().getItems().stream().map(MenuItem::getText).toList();
     }
@@ -1510,6 +1800,124 @@ public class GitHistoryPaneTest {
     }
 
     @Test
+    public void theOtherFilesOfACommitEndedFromOutsideAreSaidAndAskedForAgain() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+
+        changesInterrupted = true;
+        JavaFxTestSupport.onFx(() -> {
+            pane.showAll().setSelected(true);
+            pane.toggle(NEWEST);
+        });
+        // Not waited for for ever, with nothing said: said, as what failed.
+        await(() -> pane.problemText() != null);
+        JavaFxTestSupport.onFx(() -> {
+            assertEquals("The other files of 3333333 could not be read: Reading the history was interrupted",
+                    pane.problemText());
+            // The files the search listed are shown meanwhile.
+            assertEquals(List.of(new CommitRow(NEWEST, true), new FileRow(NEWEST, APP), new CommitRow(MIDDLE, false),
+                    new MoreRow()), List.copyOf(pane.rows()));
+        });
+
+        // Not taken for read, nor for still on its way: closed and opened again, it is asked for again.
+        changesInterrupted = false;
+        JavaFxTestSupport.onFx(() -> {
+            pane.toggle(NEWEST);
+            pane.toggle(NEWEST);
+        });
+        await(() -> pane.rows().size() == 5);
+        assertEquals(null, JavaFxTestSupport.onFx(pane::problemText));
+        assertEquals(List.of("changes " + NEWEST.id(), "changes " + NEWEST.id()), asked.subList(1, 3));
+    }
+
+    @Test
+    public void aDiffEndedFromOutsideIsSaidAndAskedForAgainByChoosingItsRowAgain() throws Exception {
+        String ended = "The file could not be read: Reading the history was interrupted\n"
+                + "Click its row, or press Enter on it, to try again.";
+        diffInterrupted = true;
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> pane.setDiffMode(true));
+        // Not "Loading..." for ever: said, as what failed.
+        await(() -> ended.equals(pane.diffNote()));
+        assertEquals(List.of("diff 3333333 src/app/App.java"), asked.subList(1, asked.size()));
+
+        // As what failed, it is read again when its row is chosen again, and not before.
+        diffInterrupted = false;
+        JavaFxTestSupport.onFx(() -> pane.filterText().setText("a"));
+        JavaFxTestSupport.onFx(() -> pane.filterText().setText(""));
+        JavaFxTestSupport.onFx(() -> { });
+        assertEquals(ended, JavaFxTestSupport.onFx(pane::diffNote));
+        assertEquals(2, asked.size());
+        JavaFxTestSupport.onFx(() -> click(selectedRow(pane), MouseButton.PRIMARY, 1));
+        await(() -> asked.size() == 3 && pane.diffNote() == null);
+        assertEquals("diff 3333333 src/app/App.java", asked.get(2));
+    }
+
+    @Test
+    public void aClickOnTheLinkOfTheTableThatAsksForMoreBringsTheNextCommits() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            assertEquals(List.of("3333333", "2222222", "Show more..."), pane.table().texts());
+            List<Hyperlink> links = pane.table().view().lookupAll(".hyperlink").stream().map(Hyperlink.class::cast)
+                    .filter(link -> link.getScene() != null && link.isVisible()).toList();
+            // One link, in the row that asks: no other row of the table has one.
+            assertEquals(1, links.size());
+            assertEquals("Show more...", links.get(0).getText());
+            // As the mouse does it: pressed and let go on the link.
+            pressAndLetGo(links.get(0));
+        });
+        await(() -> pane.table().texts().equals(List.of("3333333", "2222222", "1111111")));
+        assertEquals(1, asked.stream().filter(what -> what.endsWith(" skip 2")).count());
+        // The link was clicked, not its row, which the click did not select: the commit that was
+        // selected still is, and it is its diff that is shown.
+        assertEquals(new CommitRow(NEWEST, false), JavaFxTestSupport.onFx(() -> pane.table().selected()));
+        assertFalse(asked.contains("diff 1111111 src/app/App.java"));
+    }
+
+    /** The primary button pressed and let go on {@code on}, in the middle of it. */
+    private static void pressAndLetGo(Node on) {
+        double x = on.getLayoutBounds().getCenterX();
+        double y = on.getLayoutBounds().getCenterY();
+        for (var type : List.of(MouseEvent.MOUSE_ENTERED, MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED)) {
+            boolean down = type == MouseEvent.MOUSE_PRESSED;
+            Event.fireEvent(on, new MouseEvent(type, x, y, 0, 0, MouseButton.PRIMARY, 1, false, false, false, false,
+                    down, false, false, true, false, true, new PickResult(on, x, y)));
+        }
+    }
+
+    @Test
+    public void theDocumentOfAHistoryAskedForTheKeyboardGivesItToTheCommitsShown() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        JavaFxTestSupport.onFx(() -> {
+            GitHistoryDocument document = new GitHistoryDocument(
+                    new GitHistoryView.Scope(java.nio.file.Path.of("repo").toAbsolutePath(), "src", "src"),
+                    "src [ History ]", pane);
+            // What the shell asks of a document whose tab is chosen.
+            pane.filterText().requestFocus();
+            document.requestFocus();
+            assertEquals(pane.list(), pane.getScene().getFocusOwner());
+            // On the diff, to the table: once that is in the window.
+            pane.filterText().requestFocus();
+            pane.setDiffMode(true);
+            document.requestFocus();
+            pane.applyCss();
+            pane.layout();
+            assertEquals(pane.table().view(), pane.getScene().getFocusOwner());
+            // And closed, the document asks for nothing.
+            pane.filterText().requestFocus();
+            document.dispose();
+            document.requestFocus();
+            assertEquals(pane.filterText(), pane.getScene().getFocusOwner());
+        });
+    }
+
+    @Test
     public void theLinkOfTheRowThatAsksForMoreIsNoStopOfItsOwnForTheKeyboard() throws Exception {
         GitHistoryPane pane = show(List.of("src"));
         await(() -> pane.rows().size() == 3);
@@ -1537,13 +1945,13 @@ public class GitHistoryPaneTest {
             pane.applyCss();
             pane.layout();
             // An event made by hand may say nothing of what is pointed at: no menu, and nothing thrown.
-            pane.list().getOnContextMenuRequested().handle(new ContextMenuEvent(
+            Event.fireEvent(pane.list(), new ContextMenuEvent(
                     ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
             assertTrue(pane.list().getContextMenu().getItems().isEmpty());
             pane.setDiffMode(true);
             pane.applyCss();
             pane.layout();
-            pane.table().view().getOnContextMenuRequested().handle(new ContextMenuEvent(
+            Event.fireEvent(pane.table().view(), new ContextMenuEvent(
                     ContextMenuEvent.CONTEXT_MENU_REQUESTED, 0, 0, 0, 0, false, null));
             assertTrue(pane.table().view().getContextMenu().getItems().isEmpty());
             pane.setDiffMode(false);
@@ -1561,6 +1969,64 @@ public class GitHistoryPaneTest {
                     pane.list().getContextMenu().getItems().stream().map(MenuItem::getText).toList());
             pane.list().getContextMenu().hide();
         });
+    }
+
+    @Test
+    public void theMenuOfACommitIsShownOnScreenAndNoneWhereThereIsNothingToOffer() throws Exception {
+        GitHistoryPane pane = show(List.of("src"));
+        await(() -> pane.rows().size() == 3);
+        List<String> ran = new CopyOnWriteArrayList<>();
+        JavaFxTestSupport.onFx(() -> {
+            pane.setCommitActions(commit -> List.of(new GitHistoryPane.CommitAction("Checkout " + commit.shortId(),
+                    () -> ran.add("checkout " + commit.shortId()))));
+            pane.applyCss();
+            pane.layout();
+            // As the mouse asks for it: sent to the row pointed at, on its way up to the list.
+            askForMenu(cell(pane, 1));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ContextMenu menu = pane.list().getContextMenu();
+            assertTrue(menu.isShowing());
+            assertEquals(List.of("Checkout 2222222"), menu.getItems().stream().map(MenuItem::getText).toList());
+            // In the window of the History, and what is chosen in it is done.
+            assertEquals(pane.getScene().getWindow(), menu.getOwnerWindow());
+            menu.getItems().get(0).fire();
+            assertEquals(List.of("checkout 2222222"), ran);
+            menu.hide();
+
+            // On the row that asks for more there is nothing to offer: no empty menu is left open.
+            askForMenu(cell(pane, 2));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.list().getContextMenu().getItems().isEmpty());
+            assertFalse(pane.list().getContextMenu().isShowing());
+
+            // The table, the same.
+            pane.setDiffMode(true);
+            pane.applyCss();
+            pane.layout();
+            askForMenu(tableRow(pane.table().view(), 0));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            ContextMenu menu = pane.table().view().getContextMenu();
+            assertTrue(menu.isShowing());
+            assertEquals(List.of("Checkout 3333333"), menu.getItems().stream().map(MenuItem::getText).toList());
+            menu.getItems().get(0).fire();
+            assertEquals(List.of("checkout 2222222", "checkout 3333333"), ran);
+            menu.hide();
+            askForMenu(tableRow(pane.table().view(), 2));
+        });
+        JavaFxTestSupport.onFx(() -> {
+            assertTrue(pane.table().view().getContextMenu().getItems().isEmpty());
+            assertFalse(pane.table().view().getContextMenu().isShowing());
+        });
+    }
+
+    /** The menu asked for with the mouse on {@code row}, where it is on screen. */
+    private static void askForMenu(Node row) {
+        javafx.geometry.Point2D at = row.localToScreen(5, 5);
+        Event.fireEvent(row, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 5, 5,
+                at == null ? 0 : at.getX(), at == null ? 0 : at.getY(), false, new PickResult(row, 5, 5)));
     }
 
     @Test
@@ -1789,6 +2255,102 @@ public class GitHistoryPaneTest {
         assertEquals("T", GitHistoryPane.letter(VcsChangeKind.TYPE_CHANGED));
     }
 
+    /** Whether the pane shown is the history of one file, as its editor tab shows it. */
+    private boolean ofFile;
+
+    @Test
+    public void theHistoryOfAFileIsItsCommitsOverTheDiffWithTheFileAsItIsNow() throws Exception {
+        ofFile = true;
+        GitHistoryPane pane = show(List.of("src/app/App.java"));
+        await(() -> pane.diffNote() == null);
+
+        JavaFxTestSupport.onFx(() -> {
+            // The table over the diff, with nothing to choose it by and no other files to show.
+            assertTrue(pane.isOfFile() && pane.isDiffMode());
+            assertNull(pane.summaryModeButton().getScene());
+            assertNull(pane.diffModeButton().getScene());
+            assertNull(pane.showAll().getScene());
+            assertNotNull(pane.compareBox().getScene());
+            // Nor options to search with: its commits are all there is to find.
+            assertNull(pane.options());
+            // All of the file is put back from the bar, where the diff edits it: not here, where
+            // the sides are texts of the test.
+            assertNotNull(pane.revertAllButton().getScene());
+            assertTrue(pane.revertAllButton().isDisabled());
+            assertEquals("Revert All Blocks in This File", pane.revertAllButton().getTooltip().getText());
+            // The diff below the commits, always: nothing to put it beside them with.
+            assertNull(pane.besideButton().getScene());
+            pane.setBeside(true);
+            assertFalse(pane.isBeside());
+            assertEquals("Refresh", pane.refreshButton().getTooltip().getText());
+            assertEquals("Search Git History >", pane.searchHistoryLink().getText());
+            pane.setOnSearchHistory(() -> asked.add("search history"));
+            pane.searchHistoryLink().fire();
+            // The commits alone: none has files under it to open.
+            assertEquals(List.of("3333333", "2222222", "Show more..."), pane.table().texts());
+            assertTrue(pane.table().view().getRoot().getChildren().stream().allMatch(item -> item.isLeaf()));
+            // The newest, compared with the file as it is now.
+            assertEquals(new CommitRow(NEWEST, false), pane.table().selected());
+            assertEquals(GitHistoryPane.Compare.CURRENT, pane.compare());
+            assertEquals("Diff to Current", pane.compareBox().getConverter().toString(pane.compare()));
+            // It stays on the diff: there is no summary of one file.
+            pane.setDiffMode(false);
+            assertTrue(pane.isDiffMode());
+        });
+        assertTrue(asked.toString(), asked.contains("current 3333333 src/app/App.java src/app/App.java"));
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("diff ")));
+        assertTrue(asked.contains("search history"));
+
+        // Refreshed: the commits are searched for again, and the diff of the one selected read again.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.refreshButton().fire());
+        await(() -> asked.stream().anyMatch(what -> what.contains(" skip 0"))
+                && asked.contains("current 3333333 src/app/App.java src/app/App.java") && pane.diffNote() == null);
+
+        // Told that the file changed: read again, as it is by now.
+        asked.clear();
+        JavaFxTestSupport.onFx(pane::currentChanged);
+        await(() -> asked.contains("current 3333333 src/app/App.java src/app/App.java") && pane.diffNote() == null);
+
+        // With what the commit changed of it, when that is asked for; a change of the file says
+        // nothing then.
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> pane.compareBox().setValue(GitHistoryPane.Compare.PREVIOUS));
+        await(() -> asked.contains("diff 3333333 src/app/App.java") && pane.diffNote() == null);
+        asked.clear();
+        JavaFxTestSupport.onFx(() -> {
+            pane.currentChanged();
+            pane.table().select(new CommitRow(MIDDLE, false));
+        });
+        await(() -> asked.contains("diff 2222222 src/app/App.java"));
+        assertFalse(asked.toString(), asked.stream().anyMatch(what -> what.startsWith("current ")));
+    }
+
+    @Test
+    public void theHistoryOfAFileKeepsWhatItComparesWithAndLeavesTheSummaryOfTheOthers() throws Exception {
+        java.util.prefs.Preferences preferences = java.util.prefs.Preferences.userRoot()
+                .node("nbfx-test-history-file-" + System.nanoTime());
+        try {
+            ofFile = true;
+            GitHistoryPane pane = show(List.of("src/app/App.java"));
+            await(() -> pane.diffNote() == null);
+            JavaFxTestSupport.onFx(() -> {
+                GitHistorySettings.attach(pane, preferences);
+                assertTrue(pane.isDiffMode());
+                pane.compareBox().setValue(GitHistoryPane.Compare.PREVIOUS);
+            });
+            assertEquals("PREVIOUS", preferences.get("history.file.compare", ""));
+            // Not what a History in a tab of its own opens on.
+            assertFalse(preferences.getBoolean("history.diff", false));
+
+            GitHistoryPane next = show(List.of("src/app/App.java"));
+            JavaFxTestSupport.onFx(() -> GitHistorySettings.attach(next, preferences));
+            assertEquals(GitHistoryPane.Compare.PREVIOUS, JavaFxTestSupport.onFx(next::compare));
+        } finally {
+            preferences.removeNode();
+        }
+    }
+
     /** A pane over a history of three commits, found two at a time. */
     private GitHistoryPane show(List<String> paths) throws InterruptedException {
         return show(paths, new GitHistory(List.of(NEWEST, MIDDLE), true));
@@ -1833,6 +2395,9 @@ public class GitHistoryPaneTest {
             @Override
             public List<Change> changes(String id, BooleanSupplier cancelled) throws IOException {
                 asked.add("changes " + id);
+                if (changesInterrupted) {
+                    throw new CancellationException();
+                }
                 if (changesFailure != null) {
                     throw new IOException(changesFailure);
                 }
@@ -1842,6 +2407,9 @@ public class GitHistoryPaneTest {
             @Override
             public DiffPair diff(Commit commit, Change change, BooleanSupplier cancelled) throws IOException {
                 asked.add("diff " + commit.shortId() + " " + change.path());
+                if (diffInterrupted) {
+                    throw new CancellationException();
+                }
                 while (diffHeld && !cancelled.getAsBoolean()) {
                     try {
                         Thread.sleep(5);
@@ -1860,9 +2428,16 @@ public class GitHistoryPaneTest {
                 return new DiffPair(DiffSource.of(name, name, "one\ntwo\n"),
                         DiffSource.of(name + " (" + commit.shortId() + ")", name, "one\n2\n"));
             }
+
+            @Override
+            public DiffPair diffToCurrent(Commit commit, Change change, String current, BooleanSupplier cancelled) {
+                asked.add("current " + commit.shortId() + " " + change.path() + " " + current);
+                return new DiffPair(DiffSource.of(commit.shortId(), "App.java", "one\ntwo\n"),
+                        DiffSource.of("Current File", "App.java", "one\nnow\n"));
+            }
         };
         return JavaFxTestSupport.onFx(() -> {
-            GitHistoryPane pane = new GitHistoryPane(reader, paths);
+            GitHistoryPane pane = new GitHistoryPane(reader, paths, ofFile);
             Stage stage = new Stage();
             stage.setScene(new Scene(pane, 900, 600));
             stage.show();

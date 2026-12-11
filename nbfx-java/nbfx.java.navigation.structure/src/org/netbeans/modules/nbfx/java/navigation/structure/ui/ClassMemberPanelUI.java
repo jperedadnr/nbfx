@@ -23,6 +23,7 @@ import org.netbeans.api.nbfx.actions.ElementContextMenuContributor;
 import org.netbeans.api.nbfx.language.SourceLocation;
 import org.netbeans.api.nbfx.view.CellBreadth;
 import org.netbeans.api.nbfx.view.ViewToolBar;
+import org.netbeans.modules.nbfx.ide.structure.NavigatorButtons;
 import org.netbeans.modules.nbfx.ide.structure.ScanningPanel;
 import org.netbeans.modules.nbfx.ide.structure.TreeScrolling;
 import org.netbeans.modules.nbfx.java.navigation.structure.model.InspectedType;
@@ -51,7 +52,6 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.ToolBar;
-import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.input.ContextMenuEvent;
@@ -420,16 +420,12 @@ final class ClassMemberPanelUI extends BorderPane implements ScanningPanel<Membe
     }
 
     private static ToggleButton toggle(Node icon, String tooltipKey) {
-        ToggleButton button = new ToggleButton();
-        decorate(button, icon, tooltipKey);
-        return button;
+        return NavigatorButtons.toggle(icon, message(tooltipKey));
     }
 
+    /** A button of the Navigator that is an icon, as those of every panel of it are. */
     static void decorate(ButtonBase button, Node icon, String tooltipKey) {
-        button.setGraphic(icon);
-        button.setTooltip(new Tooltip(message(tooltipKey)));
-        button.getStyleClass().add("navigator-tool-button");
-        button.setFocusTraversable(false);
+        NavigatorButtons.decorate(button, icon, message(tooltipKey));
     }
 
     static String message(String key, Object... args) {

@@ -32,7 +32,12 @@ import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Side;
+import javafx.geometry.Bounds;
 import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Pane;
+import javafx.stage.Stage;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import org.junit.Test;
@@ -120,6 +125,68 @@ public class DockAreaTest {
             this.navigator = navigator;
             this.main = main;
             this.area = area;
+        }
+    }
+
+    @Test
+    public void inAWindowTooSmallForThemThePanesKeepTheirLeastSizeAndAreCutAtTheEdgeOfTheArea() throws Exception {
+        Fixture f = onFx(Fixture::new);
+        onFx(() -> {
+            f.navigator.setMinSize(300, 250);
+            f.main.setMinSize(200, 100);
+            f.main.getChildren().add(new Region());
+            StackPane below = f.area.split(f.main, Side.BOTTOM);
+            below.getChildren().add(new Region());
+            below.setMinHeight(150);
+            // In the window as the shell puts it: with a bar under it.
+            Region bar = new Region();
+            bar.setMinHeight(20);
+            bar.setPrefHeight(20);
+            BorderPane root = new BorderPane(f.area);
+            root.setBottom(bar);
+            Stage stage = new Stage();
+            stage.setScene(new Scene(new Pane(root), 1000, 600));
+            stage.show();
+            lay(root, 1000, 600);
+            String shares = DockTrees.format(f.area.tree());
+            double navigator = f.navigator.getWidth();
+            assertTrue(navigator + "", navigator >= 300);
+
+            // Less room than the panes need together: 500 by 250 and the dividers.
+            lay(root, 250, 145);
+            // The area has the room there is, and the bar under it is where it was: whole.
+            assertEquals(250, f.area.getWidth(), 0.5);
+            assertEquals(125, f.area.getHeight(), 0.5);
+            assertEquals(125, bar.getBoundsInParent().getMinY(), 0.5);
+            assertEquals(20, bar.getHeight(), 0.5);
+            // No pane is smaller than its content needs.
+            assertEquals(300, f.navigator.getWidth(), 0.5);
+            assertEquals(200, f.main.getWidth(), 0.5);
+            assertEquals(100, f.main.getHeight(), 0.5);
+            assertEquals(150, below.getHeight(), 0.5);
+            // What does not fit is cut at the edge of the area: nothing is drawn past it.
+            Bounds cut = f.area.getClip().getBoundsInLocal();
+            assertEquals(250, cut.getWidth(), 0.5);
+            assertEquals(125, cut.getHeight(), 0.5);
+            assertEquals(0, cut.getMinX(), 0.5);
+            assertEquals(0, cut.getMinY(), 0.5);
+            assertEquals(0, f.area.minWidth(-1), 0);
+            assertEquals(0, f.area.minHeight(-1), 0);
+
+            // With room again, every pane has the share it had.
+            lay(root, 1000, 600);
+            assertEquals(shares, DockTrees.format(f.area.tree()));
+            assertEquals(navigator, f.navigator.getWidth(), 0.5);
+            assertEquals(1000, f.area.getClip().getBoundsInLocal().getWidth(), 0.5);
+            return null;
+        });
+    }
+
+    private static void lay(Region root, double width, double height) {
+        root.resize(width, height);
+        for (int i = 0; i < 3; i++) {
+            root.applyCss();
+            root.layout();
         }
     }
 

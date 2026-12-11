@@ -39,7 +39,6 @@ import org.openide.filesystems.FileUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -166,6 +165,11 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
     @Override
     protected BaseLexDecorationProcessor getLexProcessor(FileObject fo) {
         return new JavaLexDecorationProcessor(new JavaSourceContext(fo));
+    }
+
+    @Override
+    public String getLineCommentPrefix() {
+        return "//";
     }
 
     @Override
@@ -331,6 +335,10 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
                         return; // nothing changed, skip re-render
                     }
                     javaDecorations = newDecorations;
+                    // The errors and warnings are marks of the document too, for the gutter and the tooltips.
+                    applyDiagnostics(newDecorations.stream()
+                            .filter(md -> md.style().startsWith(TokenCategory.SQUIGGLY_PREFIX))
+                            .toList());
                     model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
                 }, FX_EXECUTOR);
     }
@@ -403,74 +411,5 @@ public class JavaSyntaxDecorator extends BaseSyntaxDecorator {
             }
         }
         return result;
-    }
-
-    /**
-     * Returns all squiggly (error/warning) decorations that touch the given line.
-     */
-    private List<MarkedDecoration> squiggliesOnLine(int lineIndex) {
-        return javaDecorations.stream()
-                .filter(md -> md.style() != null
-                        && md.style().startsWith(TokenCategory.SQUIGGLY_PREFIX)
-                        && md.touchesLine(lineIndex))
-                .toList();
-    }
-
-    /**
-     * Returns the error/warning message for the squiggly decoration at the given
-     * paragraph index and character offset, or {@code null} if no diagnostic covers
-     * that position.
-     *
-     * @param lineIndex  the 0-based paragraph index
-     * @param charOffset the character offset within the paragraph
-     * @return the diagnostic message, or null
-     */
-    @Override
-    public String getErrorMessageAt(int lineIndex, int charOffset) {
-        for (MarkedDecoration md : squiggliesOnLine(lineIndex)) {
-            if (md.message() == null) {
-                continue;
-            }
-            int localStart = md.start().getIndex() == lineIndex ? md.start().getOffset() : 0;
-            int localEnd = md.end().getIndex() == lineIndex ? md.end().getOffset() : Integer.MAX_VALUE;
-
-            if (charOffset >= localStart && charOffset < localEnd) {
-                return md.message();
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Returns a combined error/warning message for all squiggly decorations on the
-     * given paragraph, or {@code null} if no diagnostics touch that line.
-     *
-     * @param lineIndex the 0-based paragraph index
-     * @return the diagnostic message(s), or null
-     */
-    @Override
-    public String getErrorMessagesForLine(int lineIndex) {
-        List<String> messages = squiggliesOnLine(lineIndex).stream()
-                .map(MarkedDecoration::message)
-                .filter(Objects::nonNull)
-                .toList();
-        return messages.isEmpty() ? null : String.join("\n\n", messages);
-    }
-
-    /**
-     * Returns whether the diagnostic on the given line is an error (red) or a warning (orange).
-     *
-     * @param lineIndex the 0-based paragraph index
-     * @return {@code "error"}, {@code "warning"}, or {@code null}
-     */
-    @Override
-    public String getErrorSeverityOnLine(int lineIndex) {
-        for (MarkedDecoration md : squiggliesOnLine(lineIndex)) {
-            if (TokenCategory.ERROR.style().equals(md.style())) {
-                return "error";
-            }
-            return "warning";
-        }
-        return null;
     }
 }

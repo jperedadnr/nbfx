@@ -296,8 +296,9 @@ public final class SessionRestorer {
             EditorDocument second = EditorSplit.secondOf(tab);
             SplitEntry split = second == null ? null : new SplitEntry(EditorSplit.orientationOf(tab),
                     second.getTopParagraph(), second.getCaretParagraph(), second.getCaretColumn());
+            MultiViewTab elements = MultiViewTab.of(tab);
             return new TabEntry(TabKind.EDITOR, path, document.getTopParagraph(), document.getCaretParagraph(),
-                    document.getCaretColumn(), split);
+                    document.getCaretColumn(), split).showing(elements == null ? null : elements.selectedId());
         }
         String viewId = NbfxTabPane.viewId(tab);
         return viewId == null ? null : TabEntry.view(viewId);
@@ -840,6 +841,12 @@ public final class SessionRestorer {
                 if (second != null) {
                     second.restoreView(split.topParagraph(), split.caretParagraph(), split.caretColumn());
                 }
+            }
+            // The element the tab showed, after the split: splitting a tab shows its Source. One
+            // that is registered no longer leaves the tab with the element it opened with.
+            MultiViewTab elements = MultiViewTab.of(tab);
+            if (elements != null && entry.element() != null) {
+                elements.select(entry.element());
             }
         });
     }

@@ -104,7 +104,7 @@ rejected (PLAN §3.3): no test can compare two privates. So there is **one** own
 - module `org.netbeans.modules.nbfx.api.layer` (cluster `nbfx-platform`), tier **T1** (nbfx-internal, versioned,
   not part of the published plugin API);
 - class `LayerPaths` with the folder constants (`ACTIONS`, `MENUS`, `TOOLBARS`, `CONTEXT_MENUS`, `VIEWS`,
-  `STATUS`, `PROPERTY_EDITORS`, `OPTIONS`, `PROJECTS`, `WIZARDS`, `REF_SUFFIX`);
+  `STATUS`, `PROPERTY_EDITORS`, `OPTIONS`, `PROJECTS`, `WIZARDS`, `MULTIVIEWS`, `REF_SUFFIX`);
 - every processor writes through it, every registry reads through it;
 - the contract test (PLAN §3.3) builds a layer from a sample annotated class and reads it back through the
   reader API, so writer and reader cannot drift.

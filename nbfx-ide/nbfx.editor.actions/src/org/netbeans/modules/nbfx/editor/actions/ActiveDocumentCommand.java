@@ -45,6 +45,9 @@ abstract class ActiveDocumentCommand extends AbstractCommand {
     /** The enablement of a command that is available for any active document. */
     static final ReadOnlyBooleanProperty ALWAYS = new ReadOnlyBooleanWrapper(true).getReadOnlyProperty();
 
+    /** The enablement of a command that the active document has no use for. */
+    static final ReadOnlyBooleanProperty NEVER = new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
+
     private final ObservableValue<EditorDocument> activeDocument;
     private final Function<EditorDocument, ReadOnlyBooleanProperty> enablement;
     private final Consumer<EditorDocument> action;

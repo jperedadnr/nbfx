@@ -109,10 +109,20 @@ final class GitStatusPane extends BorderPane {
     private final ObjectProperty<Flavour> flavour;
     private final TreeTableView<StatusRow> table = new TreeTableView<>();
     private final TreeItem<StatusRow> root = new TreeItem<>(new StatusRow.Folder("", ""));
-    private final Label branch = new Label();
+    private final Label branch = new Label() {
+        @Override
+        protected double computeMinWidth(double height) {
+            // Whole, up to a length a name seldom has: no view is kept as wide as any name.
+            return Math.min(computePrefWidth(height), MOST_OF_A_BRANCH);
+        }
+    };
     private final Label placeholder = new Label();
     /** Why there is nothing to commit, when the rows do not tell: a conflict to resolve first. */
     private final Label notice = new Label();
+    /** The buttons of the row over the files. */
+    private ToolBar buttons;
+    /** How wide the name of the branch is kept at the least: a longer one is cut in a narrow view. */
+    private static final double MOST_OF_A_BRANCH = 220;
     private final Button commit;
     /** The folders the user collapsed, by path, so that a refresh keeps them collapsed. */
     private final Set<String> collapsed = new HashSet<>();
@@ -266,7 +276,13 @@ final class GitStatusPane extends BorderPane {
 
     // -- tool bar ------------------------------------------------------------------------------
 
-    private ToolBar createToolBar() {
+    /**
+     * The row over the files: the buttons, what is to be told of them, and the branch at its end.
+     * In a narrow view the buttons and the branch stay, each whole: the view is no narrower than
+     * the two. What gives way is what is told between them, cut short, and the room left over.
+     * Nothing goes to a menu.
+     */
+    private HBox createToolBar() {
         ToggleGroup modes = new ToggleGroup();
         ToggleButton headVsWorking = modeToggle(modes, VcsCompareMode.HEAD_VS_WORKING_TREE, GitIcons.HEAD_VS_WORKING_TREE);
         ToggleButton headVsIndex = modeToggle(modes, VcsCompareMode.HEAD_VS_INDEX, GitIcons.HEAD_VS_INDEX);
@@ -297,6 +313,16 @@ final class GitStatusPane extends BorderPane {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         branch.getStyleClass().add("git-branch");
+        // Cut in a view too narrow for a name longer than most, and told whole when pointed at.
+        branch.setMnemonicParsing(false);
+        Tooltip named = new Tooltip();
+        named.textProperty().bind(branch.textProperty());
+        branch.setTooltip(named);
+        // Gives way, to nothing if need be: what it says is told by the button it is of as well.
+        notice.setMinWidth(0);
+        Tooltip told = new Tooltip();
+        told.textProperty().bind(notice.textProperty());
+        notice.setTooltip(told);
 
         notice.getStyleClass().add("git-notice");
         notice.setVisible(false);
@@ -304,11 +330,23 @@ final class GitStatusPane extends BorderPane {
 
         // The buttons take the focus, by Tab and by a click: every one is reached without the mouse,
         // and a click on one brings the focus into the view as a click on a row does.
-        // Every button stays in a narrow view: what gives way there is the name of the branch.
-        ToolBar bar = new ViewToolBar(headVsWorking, headVsIndex, indexVsWorking, new Separator(),
-                list, tree, new Separator(), refresh, commit, notice, spacer, branch);
-        bar.getStyleClass().add("git-toolbar");
-        return bar;
+        // Buttons only: none of them gives way, so the bar has no menu at its end, and asks
+        // for the room of them all.
+        buttons = new ViewToolBar(headVsWorking, headVsIndex, indexVsWorking, new Separator(),
+                list, tree, new Separator(), refresh, commit);
+        buttons.getStyleClass().add("git-toolbar");
+        HBox.setHgrow(buttons, Priority.NEVER);
+        HBox row = new HBox(buttons, notice, spacer, branch);
+        row.getStyleClass().add("git-toolbar-row");
+        return row;
+    }
+
+    /** What is in the row over the files, in its order: the buttons, what is told, and the branch. */
+    List<Node> barItems() {
+        List<Node> items = new ArrayList<>(buttons.getItems());
+        items.add(notice);
+        items.add(branch);
+        return items;
     }
 
     private ToggleButton modeToggle(ToggleGroup group, VcsCompareMode value, String icon) {

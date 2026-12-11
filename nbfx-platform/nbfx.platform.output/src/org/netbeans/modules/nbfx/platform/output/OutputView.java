@@ -26,14 +26,17 @@ import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.Orientation;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.StackPane;
 import org.netbeans.api.nbfx.icons.ThemedImageView;
 import org.netbeans.api.nbfx.view.ViewTabPane;
 import org.netbeans.api.nbfx.views.TabPaneActivation;
@@ -51,6 +54,8 @@ final class OutputView extends BorderPane {
     private static final PseudoClass OUTPUT_TABS = PseudoClass.getPseudoClass("output-tabs");
     /** The tab pane holds one console: its header is hidden and the view's own tab names the console. */
     private static final PseudoClass SINGLE = PseudoClass.getPseudoClass("single");
+    /** The view holds no console: it is drawn as the Search and Usages views with nothing to show. */
+    private static final PseudoClass NO_CONSOLE = PseudoClass.getPseudoClass("no-console");
 
     private final ConsoleRegistry output;
     private final OutputSettings settings;
@@ -59,6 +64,9 @@ final class OutputView extends BorderPane {
     private final Button rerunWith = button("rerun-mod", "TIP_RerunWith");
     private final Button stop = button("stop", "TIP_Stop");
     private final Button toolSettings = button("options", "TIP_ToolSettings");
+    /** Beside the consoles while there is one: with none, there is nothing for it to act on. */
+    private final ToolBar toolBar = createToolBar();
+    private final Label empty = new Label(message("LBL_NoOutput"));
     /** Follows the selected console's rerun and stop: kept in a field to move it from console to console. */
     private final InvalidationListener controlsListener = obs -> updateToolBar();
     private final ReadOnlyStringWrapper title = new ReadOnlyStringWrapper(this, "title", message("Output.title"));
@@ -75,8 +83,13 @@ final class OutputView extends BorderPane {
         tabs.pseudoClassStateChanged(OUTPUT_TABS, true);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
         tabs.setTabDragPolicy(TabPane.TabDragPolicy.REORDER);
-        setLeft(createToolBar());
-        setCenter(tabs);
+        empty.getStyleClass().add("output-empty");
+        StackPane.setAlignment(empty, Pos.CENTER);
+        // With no console the view says so, as the Search and Usages views do, and has no tool
+        // bar: that acts on a console. Of the tabs and what is said, the one hidden takes no room.
+        empty.managedProperty().bind(empty.visibleProperty());
+        tabs.managedProperty().bind(tabs.visibleProperty());
+        setCenter(new StackPane(empty, tabs));
 
         List.copyOf(output.consoles()).forEach(this::addTab);
         output.consoles().addListener((ListChangeListener<ConsoleModel>) change -> {
@@ -87,6 +100,8 @@ final class OutputView extends BorderPane {
         });
         tabs.getSelectionModel().selectedItemProperty().subscribe(tab -> select(tab == null ? null : consoleOf(tab)));
         tabs.getTabs().subscribe(this::updateHeader);
+        // Also as it is made, which the tabs do not tell: with no console yet, there is none to hide them.
+        updateHeader();
     }
 
     /**
@@ -101,10 +116,18 @@ final class OutputView extends BorderPane {
     private void updateHeader() {
         int count = tabs.getTabs().size();
         tabs.setVisible(count > 0);
+        empty.setVisible(count == 0);
+        pseudoClassStateChanged(NO_CONSOLE, count == 0);
+        setLeft(count > 0 ? toolBar : null);
         tabs.pseudoClassStateChanged(SINGLE, count == 1);
         title.set(count == 1
                 ? NbBundle.getMessage(OutputView.class, "Output.title.single", tabs.getTabs().get(0).getText())
                 : message("Output.title"));
+    }
+
+    /** What is said with no console, for tests. */
+    Label emptyLabel() {
+        return empty;
     }
 
     /** The inner tab pane, for tests. */

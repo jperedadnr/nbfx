@@ -37,10 +37,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javafx.css.PseudoClass;
 import javafx.event.Event;
 import javafx.event.EventType;
+import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
@@ -48,6 +50,8 @@ import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import org.junit.Test;
@@ -545,6 +549,130 @@ public class OutputViewTest {
             assertEquals("the preferences follow nbfx.<capability>.<key>", "nbfx/output", OutputSettings.NODE);
             return null;
         });
+    }
+
+    /**
+     * The tabs of the consoles are a {@code ViewTabPane}, which is tested by itself: here, that the
+     * view it is in is no smaller for it than the console shown, and follows what that needs.
+     */
+    @Test
+    public void theViewIsNoSmallerThanTheConsoleOfItsSelectedTabUnderTheHeaderOfItsTabs() throws Exception {
+        ConsoleRegistry output = JavaFxTestSupport.onFx(ConsoleRegistry::new);
+        OutputView view = JavaFxTestSupport.onFx(() -> new OutputView(output, new OutputSettings()));
+        SplitPane split = JavaFxTestSupport.onFx(() -> {
+            // As it is docked: under what is above it, with a divider that can be dragged down.
+            SplitPane docked = new SplitPane(new StackPane(), view);
+            docked.setOrientation(Orientation.VERTICAL);
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(docked, 900, 600)));
+            stage.show();
+            return docked;
+        });
+        JavaFxTestSupport.onFx(() -> {
+            // With no console the tabs are hidden, and take no room: not that of their header.
+            // The view is as small as what it says instead.
+            split.applyCss();
+            split.layout();
+            assertFalse(view.tabs().isVisible());
+            assertFalse(view.tabs().isManaged());
+            assertEquals(view.emptyLabel().minHeight(-1), view.minHeight(-1), 1);
+            assertEquals(view.emptyLabel().minWidth(-1), view.minWidth(-1), 1);
+
+            output.console("Build").append("compiling\n");
+            assertTrue(view.tabs().isManaged());
+            assertFalse(view.emptyLabel().isManaged());
+            split.applyCss();
+            split.layout();
+            Region build = (Region) view.tabs().getSelectionModel().getSelectedItem().getContent();
+            double console = build.minHeight(-1);
+            assertTrue(console + "", console > 0);
+            // One console: the header of its tab is hidden, and not counted.
+            assertEquals(0, header(view), 0.5);
+            assertEquals(console, view.minHeight(-1), 0.5);
+            // Beside the tool bar, in the width.
+            assertEquals(view.getLeft().minWidth(-1) + build.minWidth(-1), view.minWidth(-1), 0.5);
+
+            // Two: each under the header of the tabs, which is there by now.
+            output.console("Run").append("run:\n");
+            split.applyCss();
+            split.layout();
+            Region run = (Region) view.tabs().getSelectionModel().getSelectedItem().getContent();
+            double header = header(view);
+            assertTrue(header + "", header > 0);
+            double least = view.tabs().getInsets().getTop() + header + run.minHeight(-1);
+            assertEquals(least, view.minHeight(-1), 1);
+            // The divider dragged to the end leaves the view that much, and the console its own.
+            split.setDividerPositions(0.999);
+            split.layout();
+            assertTrue(view.getHeight() + "", view.getHeight() >= least - 1 && view.getHeight() < least + 12);
+            assertTrue(run.getHeight() + "", run.getHeight() >= run.minHeight(-1) - 0.5);
+
+            // Another tab is measured by what it shows.
+            build.setMinHeight(90);
+            assertEquals(least, view.minHeight(-1), 1);
+            view.tabs().getSelectionModel().select(0);
+            assertEquals(view.tabs().getInsets().getTop() + header + 90, view.minHeight(-1), 1);
+            // And the console shown that comes to need more where it is, a step later.
+            build.setMinHeight(150);
+        });
+        JavaFxTestSupport.onFx(() -> { });
+        double grown = JavaFxTestSupport.onFx(() -> view.tabs().getInsets().getTop() + header(view) + 150);
+        assertEquals(grown, JavaFxTestSupport.onFx(() -> view.minHeight(-1)), 1);
+        // With nothing laid out by hand: the split is told, and makes the room.
+        for (int i = 0; i < 100 && JavaFxTestSupport.onFx(view::getHeight) < grown - 1; i++) {
+            Thread.sleep(30);
+        }
+        assertTrue(JavaFxTestSupport.onFx(view::getHeight) + "", JavaFxTestSupport.onFx(view::getHeight) >= grown - 1);
+    }
+
+    @Test
+    public void withNoConsoleTheViewSaysSoAndHasNoToolBar() throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            ConsoleRegistry output = new ConsoleRegistry();
+            OutputView view = new OutputView(output, new OutputSettings());
+            Stage stage = new Stage();
+            stage.setScene(themed(new Scene(view, 400, 300)));
+            stage.show();
+            view.applyCss();
+            view.layout();
+
+            // As the Search and Usages views with nothing to show: no tool bar, which acts on a console.
+            assertNull(view.getLeft());
+            view.toolBarButtons().forEach(button -> assertNull(button.getScene()));
+            assertTrue(view.emptyLabel().isVisible());
+            assertEquals("No output. Build or run a project to see its output here.", view.emptyLabel().getText());
+            assertFalse(view.tabs().isVisible());
+            assertEquals("Output", view.titleProperty().get());
+            // Drawn on what it is docked in, as those two are: not on the canvas of the tool bar.
+            assertTrue(view.getBackground() == null || view.getBackground().getFills().stream()
+                    .allMatch(fill -> fill.getFill().equals(javafx.scene.paint.Color.TRANSPARENT)));
+
+            // With a console, the tool bar is beside it, and nothing is said in its place.
+            ConsoleModel run = output.console("Run");
+            view.applyCss();
+            view.layout();
+            assertNotNull(view.getLeft());
+            view.toolBarButtons().forEach(button -> assertNotNull(button.getScene()));
+            assertFalse(view.emptyLabel().isVisible());
+            assertTrue(view.tabs().isVisible());
+            assertTrue(view.getLeft().getLayoutBounds().getWidth() > 0);
+            assertTrue(view.getBackground().getFills().stream()
+                    .noneMatch(fill -> fill.getFill().equals(javafx.scene.paint.Color.TRANSPARENT)));
+
+            // And closed again, the last one: as before there was any.
+            output.close(run);
+            view.applyCss();
+            view.layout();
+            assertNull(view.getLeft());
+            assertTrue(view.emptyLabel().isVisible());
+            assertFalse(view.tabs().isVisible());
+        });
+    }
+
+    /** How high the header of the tabs of the consoles is; none while it is hidden. */
+    private static double header(OutputView view) {
+        Node header = view.tabs().lookup(".tab-header-area");
+        return header == null ? 0 : header.prefHeight(-1);
     }
 
     private static void assertSame(Object expected, Object actual) {

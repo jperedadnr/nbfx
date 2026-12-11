@@ -50,7 +50,6 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import org.openide.filesystems.FileObject;
-import org.openide.filesystems.FileUtil;
 import org.openide.util.LookupListener;
 import org.openide.util.NbBundle;
 import org.openide.util.NbPreferences;
@@ -75,6 +74,11 @@ final class GitStatusView extends BorderPane {
     private static final String KEY_COLUMNS = "status.columns";
     /** The folder of the project shown, so that the view restored at start-up shows it again. */
     private static final String KEY_PROJECT = "status.project";
+    /**
+     * What the tab calls the folder kept, while that is of no project - a repository above the
+     * projects: such a folder is shown again as it is, and waits for no project to open.
+     */
+    private static final String KEY_FOLDER_NAME = "status.folder.name";
     /** How long a read waits for another to be asked for, in milliseconds: one read serves them all. */
     private static final int READ_DELAY = 100;
 
@@ -92,6 +96,8 @@ final class GitStatusView extends BorderPane {
     /** The open projects, or {@code null} without a registry of them; kept with its listener. */
     private final ObservableList<OpenProject> projects;
     private final ListChangeListener<OpenProject> projectsListener = change -> projectsChanged();
+    /** Told when what is selected changes; kept to be taken back from {@link #contextResults}. */
+    private LookupListener contextListener;
     /** The folder whose changes are shown, on the FX thread; {@code null} until one is known. */
     private Target target;
     /**
@@ -140,16 +146,16 @@ final class GitStatusView extends BorderPane {
         // first one selected.
         ActionContext context = ActionContext.getDefault();
         if (context != null) {
-            LookupListener listener = event -> {
+            contextListener = event -> {
                 Platform.runLater(() -> {
-                    if (target == null) {
+                    if (target == null && !disposed) {
                         reload();
                     }
                 });
             };
             for (Class<?> type : List.of(FileObject.class, EditorDocument.class, OpenProject.class)) {
                 Lookup.Result<?> result = context.lookupResult(type);
-                result.addLookupListener(listener);
+                result.addLookupListener(contextListener);
                 contextResults.add(result);
             }
         }
@@ -169,6 +175,27 @@ final class GitStatusView extends BorderPane {
     }
 
     /**
+     * Takes back what the view listens to - the open projects, what is selected - and reads no
+     * more: for a view that is let go of, which the list of the open projects would keep
+     * otherwise. Must run on the JavaFX Application Thread.
+     */
+    void dispose() {
+        disposed = true;
+        if (projects != null) {
+            projects.removeListener(projectsListener);
+        }
+        for (Lookup.Result<?> result : contextResults) {
+            result.removeLookupListener(contextListener);
+        }
+        contextResults.clear();
+        request = null;
+        reads.incrementAndGet();
+        reader.cancel();
+    }
+
+    private volatile boolean disposed;
+
+    /**
      * The open projects changed. With the project shown among them no more, the view moves to the
      * project that is selected by now, or shows none; a folder shown that is of no project - a
      * repository above the projects - is left. Without a target yet, one of the projects opened
@@ -179,6 +206,7 @@ final class GitStatusView extends BorderPane {
             if (!standIn) {
                 // Not the one to come back to either: what is shown next, if anything, is.
                 preferences.remove(KEY_PROJECT);
+                preferences.remove(KEY_FOLDER_NAME);
             }
             target = null;
         }
@@ -217,8 +245,14 @@ final class GitStatusView extends BorderPane {
         if (folder != null) {
             target = new Target(folder, name == null ? String.valueOf(folder.getFileName()) : name, project);
             standIn = false;
-            // Kept, so that the view restored at start-up shows it again.
+            // Kept, so that the view restored at start-up shows it again: as the project it is,
+            // or, of no project, as the folder it is, under the name it has here.
             preferences.put(KEY_PROJECT, folder.toString());
+            if (project == null) {
+                preferences.put(KEY_FOLDER_NAME, target.name());
+            } else {
+                preferences.remove(KEY_FOLDER_NAME);
+            }
         }
         reload();
     }
@@ -229,6 +263,17 @@ final class GitStatusView extends BorderPane {
      * when the focus comes and goes, it reads once. Must run on the JavaFX Application Thread.
      */
     void reload() {
+        if (disposed) {
+            return;
+        }
+        java.io.File kept = target == null ? storedFolder() : null;
+        String keptName = kept == null ? null : preferences.get(KEY_FOLDER_NAME, null);
+        if (keptName != null) {
+            // The folder of no project shown in the last session: there is no project to wait
+            // for, and the one selected does not stand in for it.
+            target = new Target(kept.toPath(), keptName, null);
+            standIn = false;
+        }
         if (target == null) {
             // The project shown in the last session, if it is open - it may not be yet at start-up,
             // and is asked for again when the selection changes or a project opens - else the one selected.
@@ -241,6 +286,7 @@ final class GitStatusView extends BorderPane {
             standIn = target != null && stored == null && storedFolder() != null;
             if (target != null && stored == null && !standIn) {
                 preferences.put(KEY_PROJECT, folder.toString());
+                preferences.remove(KEY_FOLDER_NAME);
             }
         }
         long read = reads.incrementAndGet();
@@ -261,7 +307,7 @@ final class GitStatusView extends BorderPane {
 
     private void read() {
         Request asked = request;
-        if (asked == null || asked.read() != reads.get()) {
+        if (asked == null || disposed || asked.read() != reads.get()) {
             // Asked again meanwhile: that read follows.
             return;
         }
@@ -324,15 +370,43 @@ final class GitStatusView extends BorderPane {
         return folder != null && folder.isDirectory() ? folder : null;
     }
 
-    /** The open project of the folder kept in the preferences, or {@code null}. */
+    /**
+     * The open project of the folder kept in the preferences, or {@code null}. Of that very
+     * folder - a file of a project that was closed may be in another that is open - wherever
+     * the disk has it: a project opened through a link to its folder is known by the path of
+     * the link, and the folder may have been kept by the other. And one of the projects the view
+     * follows: not one closed since, asked before the list says so.
+     */
     private OpenProject storedProject() {
         java.io.File folder = storedFolder();
-        FileObject root = folder == null ? null : FileUtil.toFileObject(folder);
-        OpenProject owner = ProjectContext.projectOf(root);
-        // Of that very folder: a file of a project that was closed may be in another that is open.
-        // And one of the projects the view follows: not one closed since, asked before the list says so.
-        return owner != null && folder.getPath().equals(owner.getPath()) && (projects == null || projects.contains(owner))
-                ? owner : null;
+        if (folder == null) {
+            return null;
+        }
+        List<OpenProject> open = projects != null ? projects : List.of();
+        Path real = realPath(folder);
+        OpenProject sameFolder = null;
+        for (OpenProject project : open) {
+            String path = project.getPath();
+            if (path == null) {
+                continue;
+            }
+            if (folder.getPath().equals(path)) {
+                // As it was kept: before one that is merely at the same place.
+                return project;
+            }
+            if (sameFolder == null && real != null && real.equals(realPath(new java.io.File(path)))) {
+                sameFolder = project;
+            }
+        }
+        return sameFolder;
+    }
+
+    private static Path realPath(java.io.File file) {
+        try {
+            return file.toPath().toRealPath();
+        } catch (java.io.IOException | RuntimeException ex) {
+            return null;
+        }
     }
 
     /**

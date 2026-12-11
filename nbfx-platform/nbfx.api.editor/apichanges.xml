@@ -26,6 +26,120 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="editor.error.stripe">
+            <api name="netbeansfx_editor"/>
+            <summary>A view of an editor document says whether it shows the strip of marks at its right edge.</summary>
+            <version major="1" minor="11"/>
+            <date day="10" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>EditorDocument.showErrorStripeProperty()</code>, with which a view
+                hides the strip a code editor now has at its right edge: a mark for each of the
+                <code>EditorMarks</code> of the text, placed by where it is in the whole of it,
+                and a square on top that says whether the text has errors or warnings. It is of
+                one view, for editors that are part of something that shows the whole text its
+                own way, as the two of a diff; it has a default implementation, so documents that
+                are not code editors need no change.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+        </change>
+        <change id="editor.marks">
+            <api name="netbeansfx_editor"/>
+            <summary>The marks of a document - errors, warnings, search matches, occurrences - as a model that can be listened to.</summary>
+            <version major="1" minor="10"/>
+            <date day="10" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" deletion="yes" semantic="incompatible"/>
+            <description>
+                Adds <code>EditorMark</code>, a range of the text kept on markers with its kind
+                and its message, and <code>EditorMarks</code>, the marks of a document: all of
+                them, those of a line, the most severe kind there is, and an
+                <code>Observable</code> that is invalidated when they become others. A document
+                gives its own with <code>EditorDocument.getMarks()</code>, which has a default
+                implementation with no marks, so documents that are not code editors need no
+                change. The marks are kept by <code>BaseSyntaxDecorator</code>, which gives them
+                with <code>marks()</code>: it fills in the occurrences and the search matches it
+                is given, and a language hands it its errors and warnings with the new
+                <code>applyDiagnostics</code>.
+                <p>
+                Removes <code>getErrorMessageAt</code>, <code>getErrorMessagesForLine</code> and
+                <code>getErrorSeverityOnLine</code> from <code>BaseSyntaxDecorator</code>, which
+                told of the diagnostics a line at a time and as strings: the marks of a line say
+                the same, and the Java decorator, the only one that overrode them, now calls
+                <code>applyDiagnostics</code>. The SPI is still devel.
+                </p>
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorMark"/>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorMarks"/>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+            <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
+        <change id="editor.document.line.actions">
+            <api name="netbeansfx_editor"/>
+            <summary>A document shifts and comments its lines, and toggles the search highlight.</summary>
+            <version major="1" minor="9"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds to <code>EditorDocument</code> what the tool bar of the Source of an editor
+                tab does: <code>shiftLeft()</code>, <code>shiftRight()</code>,
+                <code>canComment()</code>, <code>comment()</code>, <code>uncomment()</code> and
+                <code>searchHighlightProperty()</code>; all do nothing by default. A language
+                says what its lines are commented with through
+                <code>BaseSyntaxDecorator.getLineCommentPrefix()</code> and
+                <code>getLineCommentSuffix()</code>; with none, the default, its lines are not
+                commented.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+            <class package="org.netbeans.spi.nbfx.editor" name="BaseSyntaxDecorator"/>
+        </change>
+        <change id="content.manager.open.element">
+            <api name="netbeansfx_editor"/>
+            <summary>A file is opened on one of the elements of its tab.</summary>
+            <version major="1" minor="8"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ContentManager.openElement(FileObject, String)</code>, which opens a
+                file in its editor tab with the element of that id shown - its History - or
+                brings the tab that is open to the front with it, and answers whether the tab
+                has such an element. <code>false</code> by default, and nothing is opened then.
+                The editor area of the shell now hosts the elements registered with
+                <code>@MultiViewElementRegistration</code>: a tab whose file has more than one
+                shows the bar that picks among them.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="ContentManager"/>
+        </change>
+        <change id="multiview.elements">
+            <api name="netbeansfx_editor"/>
+            <summary>The views of an editor tab are elements registered for the MIME type of its file.</summary>
+            <version major="1" minor="7"/>
+            <date day="8" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the contract of the views an editor tab has of what it shows - its source,
+                its history, how it looks - after the multiview of NetBeans. The SPI,
+                <code>org.netbeans.spi.nbfx.multiview</code>: <code>MultiViewElement</code>, which
+                a module implements and declares with
+                <code>@MultiViewElementRegistration</code> for the MIME types whose tabs have it;
+                <code>MultiViewElementCallback</code>, with which an element asks its tab to show
+                it; and <code>MultiViewDescription</code>, what a tab knows of an element before
+                it creates it. The API, <code>org.netbeans.api.nbfx.multiview</code>:
+                <code>MultiViews</code>, which gives an editor area the descriptions registered
+                for a MIME type, by position, from the layer folder
+                <code>NbFx/MultiViews</code>. No editor area shows the elements yet: that is the
+                next step. The module now depends on the layer API.
+            </description>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElement"/>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElementRegistration"/>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewElementCallback"/>
+            <class package="org.netbeans.spi.nbfx.multiview" name="MultiViewDescription"/>
+            <class package="org.netbeans.api.nbfx.multiview" name="MultiViews"/>
+        </change>
         <change id="content.manager.opens.documents">
             <api name="netbeansfx_editor"/>
             <summary>An editor area says whether it shows the documents it is handed.</summary>

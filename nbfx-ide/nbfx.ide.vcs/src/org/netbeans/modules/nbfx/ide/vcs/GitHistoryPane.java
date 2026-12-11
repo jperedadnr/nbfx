@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -62,6 +63,7 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.skin.VirtualFlow;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -105,6 +107,12 @@ import org.openide.util.RequestProcessor;
  * It is made for some paths of a repository - a project, a folder, a file - and searches the
  * commits that changed them; Show All Files lists, for those commits, the files outside those
  * paths too. Must be made and used on the JavaFX Application Thread.
+ * <p>
+ * The history <em>of a file</em> ({@link #ofFile}), as the editor tab of the file shows it, is the
+ * table over the diff alone, as NetBeans' History of an editor: the commits that changed the
+ * file, with no files under them - each has the one - and the diff of the commit selected, with
+ * the file as it is now or with what the commit changed of it. It has no summary and no Show All
+ * Files: neither says anything of one file.
  *
  * @since 1.7
  */
@@ -128,6 +136,26 @@ final class GitHistoryPane extends BorderPane {
          * before, and as the commit left it. Gives up as {@link #read} does.
          */
         DiffPair diff(Commit commit, Change change, BooleanSupplier cancelled) throws IOException;
+
+        /**
+         * The file of {@code change} as {@code commit} left it, and the file at {@code current}
+         * as it is now on disk. Gives up as {@link #read} does. What {@link #diff} reads, unless
+         * told otherwise.
+         *
+         * @param current the path of the file now, relative to the root of the working tree
+         */
+        default DiffPair diffToCurrent(Commit commit, Change change, String current, BooleanSupplier cancelled)
+                throws IOException {
+            return diff(commit, change, cancelled);
+        }
+    }
+
+    /** What the diff of the history of a file compares the file of the commit selected with. */
+    enum Compare {
+        /** The file as it is now, as NetBeans' Diff to Current. */
+        CURRENT,
+        /** The file as it was before the commit: what the commit did to it. */
+        PREVIOUS
     }
 
     /**
@@ -156,8 +184,15 @@ final class GitHistoryPane extends BorderPane {
 
     private final Reader reader;
     private final List<String> paths;
+    /** Whether this is the history of one file: the table over the diff, and nothing else. */
+    private final boolean ofFile;
+    private final ComboBox<Compare> compare = new ComboBox<>();
     private final ListView<Row> list = new ListView<>();
     private final Label placeholder = new Label();
+    /** The paths the commits are those of only, in the bar; not shown for a whole repository. */
+    private final Label pathsNote = new Label();
+    /** What says the paths in the bar: the note, or the way to the one path with its links. */
+    private Node pathsShown = pathsNote;
     /** The same, in the table: a node is in one place. */
     private final Label tablePlaceholder = new Label();
     private final ToggleButton summaryMode = new ToggleButton(message("Git.history.mode.summary"));
@@ -166,10 +201,20 @@ final class GitHistoryPane extends BorderPane {
     private final Button previousDifference = toolButton(ToolIcons.view(ToolIcons.PREVIOUS_MATCH),
             "Git.history.diff.previous");
     private final ToggleButton beside = new ToggleButton();
+    /** Of the history of a file: puts all of the file back as the commit selected has it. */
+    private final Button revertAll = new Button();
+    /** Of the history of a file: reads its commits again, and the diff of the one selected. */
+    private final Button refresh = toolButton(ToolIcons.view(ToolIcons.REFRESH), "Git.history.refresh");
+    /** Of the history of a file: opens Show History on it, with all there is to search by. */
+    private final Hyperlink searchHistory = new Hyperlink(message("Git.history.searchHistory"));
+    /** Whether the diff shown is with the file itself, edited there: it follows the file by itself. */
+    private boolean diffEdits;
     /** The commits as the Diff lists them, and the diff of the file selected among them. */
     private final GitHistoryTable table;
     private final DiffPanel diff = new DiffPanel();
     private final SplitPane split = new SplitPane();
+    /** The bar above the commits, until it is {@linkplain #takeToolBar() taken} elsewhere. */
+    private final HBox bar;
     /** The rows - the list or the table - over what is said of a failure. */
     private final VBox rowsBox = new VBox();
     /** What the repository is in the middle of, above the commits, with what can be done about it. */
@@ -220,12 +265,16 @@ final class GitHistoryPane extends BorderPane {
     private boolean more;
     /** The ids of the commits that are opened. */
     private final Set<String> expanded = new HashSet<>();
+    /** The ids of the commits, among those opened, whose message is shown whole: past its first line. */
+    private final Set<String> wholeMessages = new HashSet<>();
     /** All the files of the commits they were read for, by id. */
     private final Map<String, List<Change>> allChanges = new HashMap<>();
     /** The ids of the commits whose files are being read: asked for once, and again if that fails. */
     private final Set<String> readingChanges = new HashSet<>();
     /** What the commits shown were searched with. */
     private Criteria searched;
+    /** The commit the search shown started from, or {@code null} when that is not known. */
+    private String startedFrom;
     /** Counts the searches: what an earlier one finds is no longer wanted. */
     private final AtomicLong searches = new AtomicLong();
     /** What can be done with a commit; nothing unless told. */
@@ -237,6 +286,9 @@ final class GitHistoryPane extends BorderPane {
     /** How wide the list of what the filter is looked for in is, and how narrow it and the text get. */
     private static final double FIELD_WIDTH = 120;
     private static final double FIELD_MIN_WIDTH = 70;
+    /** How wide the lists of the bar of the history of a file are: what is filtered by, and compared with. */
+    private static final double FILE_FIELD_WIDTH = 90;
+    private static final double FILE_COMPARE_WIDTH = 130;
     private static final double CONTAINS_MIN_WIDTH = 60;
     /** How much of the room the commits have beside the diff until the user says. */
     private static final double DEFAULT_SHARE = 1.0 / 3;
@@ -248,7 +300,19 @@ final class GitHistoryPane extends BorderPane {
 
     /** The history of {@code paths}, relative to {@code root}, in the repository at {@code root}. */
     GitHistoryPane(Path root, List<String> paths) {
-        this(new Reader() {
+        this(reader(root), paths, false);
+    }
+
+    /**
+     * The history of the file at {@code path}, relative to {@code root}, as its editor tab shows
+     * it: see the class.
+     */
+    static GitHistoryPane ofFile(Path root, String path) {
+        return new GitHistoryPane(reader(root), List.of(path), true);
+    }
+
+    private static Reader reader(Path root) {
+        return new Reader() {
             @Override
             public GitHistory read(Criteria criteria, int skip, BooleanSupplier cancelled) throws IOException {
                 return GitLog.read(root, criteria, skip, cancelled);
@@ -263,11 +327,25 @@ final class GitHistoryPane extends BorderPane {
             public DiffPair diff(Commit commit, Change change, BooleanSupplier cancelled) {
                 return GitCommitDiff.pair(root, commit, change, cancelled);
             }
-        }, paths);
+
+            @Override
+            public DiffPair diffToCurrent(Commit commit, Change change, String current, BooleanSupplier cancelled) {
+                return GitCommitDiff.toCurrent(root, commit, change, current, cancelled);
+            }
+        };
     }
 
     GitHistoryPane(Reader reader, List<String> paths) {
+        this(reader, paths, false);
+    }
+
+    /**
+     * @param ofFile whether {@code paths} is one file, whose history is shown as the editor tab
+     *        of the file shows it
+     */
+    GitHistoryPane(Reader reader, List<String> paths, boolean ofFile) {
         this.reader = Objects.requireNonNull(reader);
+        this.ofFile = ofFile;
         // No path, or the root itself, is the whole repository: nothing is searched for by path.
         this.paths = paths.stream().anyMatch(path -> path.matches("(\\./+)*\\.?")) ? List.of()
                 : List.copyOf(paths);
@@ -302,7 +380,8 @@ final class GitHistoryPane extends BorderPane {
                 return GitHistoryPane.this.actionsOf(commit);
             }
         }, tablePlaceholder);
-        setTop(createBar());
+        bar = createBar();
+        setTop(bar);
         problem.getStyleClass().add("git-history-problem");
         problem.setWrapText(true);
         problem.setMnemonicParsing(false);
@@ -322,9 +401,103 @@ final class GitHistoryPane extends BorderPane {
         split.getStyleClass().add("git-history-split");
         split.setOrientation(Orientation.VERTICAL);
         setCenter(rowsBox);
-        setBottom(createOptions());
+        // Of one file there is nothing to search for but its commits: no options, as in NetBeans.
+        TitledPane options = createOptions();
+        if (!ofFile) {
+            setBottom(options);
+        }
         showDiffNote(message("Git.history.diff.none"));
+        if (ofFile) {
+            // The table over the diff, from the start and for good.
+            setDiffMode(true);
+        }
         search();
+    }
+
+    /**
+     * Takes the bar out of the pane, for who shows the pane to put elsewhere - beside the
+     * buttons of the editor tab the history is a view of: the pane is then the commits and the
+     * diff alone. The bar keeps its look where it is put. The same node each time.
+     */
+    Node takeToolBar() {
+        if (getTop() == bar) {
+            setTop(null);
+            bar.getStylesheets().add(
+                    Objects.requireNonNull(GitHistoryPane.class.getResource("history.css")).toExternalForm());
+            bar.getStyleClass().add("git-history-bar-embedded");
+        }
+        return bar;
+    }
+
+    /** Whether this is the history of one file, as its editor tab shows it. */
+    boolean isOfFile() {
+        return ofFile;
+    }
+
+    /** What the diff of the history of a file compares the commit selected with. */
+    Compare compare() {
+        return compare.getValue();
+    }
+
+    /** Has the diff of the history of a file compare with {@code with}; the file as it is now when {@code null}. */
+    void setCompare(Compare with) {
+        arranging = true;
+        try {
+            compare.setValue(with == null ? Compare.CURRENT : with);
+        } finally {
+            arranging = false;
+        }
+    }
+
+    /**
+     * Reads the history again: the commits, and the diff of the one selected. Must run on the
+     * JavaFX Application Thread.
+     */
+    void refresh() {
+        diffOf = null;
+        diffFailed = null;
+        search();
+    }
+
+    /** Has {@code action} run when Search Git History is chosen in the history of a file. */
+    void setOnSearchHistory(Runnable action) {
+        searchHistory.setOnAction(event -> {
+            // Not left as visited: it is something to do, each time.
+            searchHistory.setVisited(false);
+            action.run();
+        });
+    }
+
+    /** What reads the history of a file again; for tests. */
+    Button refreshButton() {
+        return refresh;
+    }
+
+    /** What opens Show History from the history of a file; for tests. */
+    Hyperlink searchHistoryLink() {
+        return searchHistory;
+    }
+
+    /** What puts all of the file back as the commit selected has it; for tests. */
+    Button revertAllButton() {
+        return revertAll;
+    }
+
+    /** The list of what the diff compares with; for tests. */
+    ComboBox<Compare> compareBox() {
+        return compare;
+    }
+
+    /**
+     * Told that the file may be another by now - saved from its editor, say: a diff with the
+     * file as it is now is read again. Must run on the JavaFX Application Thread.
+     */
+    void currentChanged() {
+        if (ofFile && !closed && compare.getValue() == Compare.CURRENT && isDiffMode() && !diffEdits) {
+            diffOf = null;
+            diffFailed = null;
+            showDiffOf(currentRow());
+        }
     }
 
     /**
@@ -351,6 +524,10 @@ final class GitHistoryPane extends BorderPane {
      * Application Thread.
      */
     void setDiffMode(boolean shown) {
+        if (ofFile && !shown) {
+            // The history of a file has no summary.
+            return;
+        }
         if (shown == isDiffMode() && (shown ? diffMode : summaryMode).isSelected()) {
             return;
         }
@@ -388,6 +565,13 @@ final class GitHistoryPane extends BorderPane {
             arranging = false;
         }
         showRowsSelecting(selected);
+        if (keyboard && getScene() != null) {
+            // The commits shown from now on are put in the window when it is next laid out: laid
+            // out here, they take the keyboard as the switch is made. Left to wait for it, they
+            // would take it from wherever it was moved to in between.
+            applyCss();
+            layout();
+        }
         if (keyboard || focusWanted != null) {
             // Also what was asked of the commits of the view before, and not given yet.
             focusRows();
@@ -412,6 +596,10 @@ final class GitHistoryPane extends BorderPane {
 
     /** Shows the diff beside the commits, or below them. Must run on the JavaFX Application Thread. */
     void setBeside(boolean shown) {
+        if (ofFile && shown) {
+            // The history of a file has its diff below its commits, as in NetBeans.
+            return;
+        }
         arranging = true;
         try {
             beside.setSelected(shown);
@@ -563,7 +751,9 @@ final class GitHistoryPane extends BorderPane {
             showDiffNote(message(commit == null ? "Git.history.diff.none" : "Git.history.diff.noFiles"));
             return;
         }
-        String wanted = commit.id() + "\n" + change.path();
+        // With the file as it is now, where that is what the history of a file compares with.
+        boolean toCurrent = ofFile && !paths.isEmpty() && compare.getValue() == Compare.CURRENT;
+        String wanted = commit.id() + "\n" + change.path() + (toCurrent ? "\n" : "");
         if (wanted.equals(diffOf) || !chosen && wanted.equals(diffFailed)) {
             // Shown already, or on its way, or said to have failed: the rows are put in place
             // again for many a reason, and none of them is the user asking for it again.
@@ -578,7 +768,8 @@ final class GitHistoryPane extends BorderPane {
             DiffPair found = null;
             String said = null;
             try {
-                found = reader.diff(commit, change, cancelled);
+                found = toCurrent ? reader.diffToCurrent(commit, change, paths.get(0), cancelled)
+                        : reader.diff(commit, change, cancelled);
             } catch (CancellationException ex) {
                 if (cancelled.getAsBoolean()) {
                     return;
@@ -602,6 +793,7 @@ final class GitHistoryPane extends BorderPane {
                     showDiffNote(NbBundle.getMessage(GitHistoryPane.class, "Git.history.diff.failed", failed));
                 } else {
                     diffNote = null;
+                    diffEdits = pair.right().isEditable();
                     diff.show(pair);
                 }
             });
@@ -609,6 +801,7 @@ final class GitHistoryPane extends BorderPane {
     }
 
     private void showDiffNote(String note) {
+        diffEdits = false;
         diffNote = note;
         diff.showMessage(note);
     }
@@ -655,11 +848,15 @@ final class GitHistoryPane extends BorderPane {
     }
 
     private HBox createBar() {
-        // Nothing more to show when the history is that of the whole repository: not offered, as
-        // one that cannot be chosen has no way to say why.
-        showAll.setVisible(!paths.isEmpty());
-        showAll.setManaged(!paths.isEmpty());
-        showAll.setTooltip(new Tooltip(message("Git.history.showAll.tooltip")));
+        // Nothing more to show when the history is that of the whole repository: every file of
+        // a commit is listed there. Said so, in its place, and not to be changed: the bar is the
+        // same from one history to the next, and it reads as what is shown.
+        if (paths.isEmpty()) {
+            showAll.setSelected(true);
+            showAll.setDisable(true);
+        }
+        showAll.setTooltip(new Tooltip(message(paths.isEmpty() ? "Git.history.showAll.whole"
+                : "Git.history.showAll.tooltip")));
         showAll.selectedProperty().subscribe(selected -> {
             if (selected) {
                 commits.stream().filter(commit -> expanded.contains(commit.id())).forEach(this::readAllChanges);
@@ -698,6 +895,23 @@ final class GitHistoryPane extends BorderPane {
         // Said as NetBeans says it, where the view does the same.
         summaryMode.setTooltip(new Tooltip(message("Git.history.mode.summary.tooltip")));
         diffMode.setTooltip(new Tooltip(message("Git.history.mode.diff.tooltip")));
+        for (ToggleButton mode : List.of(summaryMode, diffMode)) {
+            // Two of a group, side by side: Left and Right go from one to the other, which
+            // shows it. Up and Down would do the same, as the buttons of a group take every
+            // arrow: Down goes to the commits below instead, which is what is there, and Up
+            // nowhere - neither shows the other view.
+            mode.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.isShiftDown() || event.isControlDown() || event.isAltDown() || event.isMetaDown()) {
+                    return;
+                }
+                if (event.getCode() == KeyCode.DOWN) {
+                    event.consume();
+                    focusRows();
+                } else if (event.getCode() == KeyCode.UP) {
+                    event.consume();
+                }
+            });
+        }
         modes.selectedToggleProperty().addListener((observable, was, now) -> {
             if (now == null) {
                 was.setSelected(true);
@@ -738,9 +952,75 @@ final class GitHistoryPane extends BorderPane {
         field.setPrefWidth(FIELD_WIDTH);
         field.setMinWidth(FIELD_MIN_WIDTH);
         contains.setMinWidth(CONTAINS_MIN_WIDTH);
-        HBox bar = new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
-                previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, gap, filter, field,
-                containsLabel, contains);
+        compare.getItems().setAll(Compare.values());
+        compare.setValue(Compare.CURRENT);
+        compare.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(Compare value) {
+                return value == null ? "" : message("Git.history.compare." + value.name());
+            }
+
+            @Override
+            public Compare fromString(String text) {
+                return null;
+            }
+        });
+        compare.valueProperty().addListener((observable, was, now) -> {
+            showDiffOf(currentRow());
+            layoutChanged();
+        });
+        Label compareLabel = new Label(message("Git.history.compare"));
+        compareLabel.setLabelFor(compare);
+        compareLabel.setMinWidth(Region.USE_PREF_SIZE);
+        compare.setMinWidth(FIELD_MIN_WIDTH);
+        // Of one file there is the table over the diff, and what the diff compares with: no
+        // summary to choose, and no other files to show.
+        // The file is edited in the diff with it as it is now: each block put back by its arrow
+        // there, and all of them from here, as in the Diff view.
+        revertAll.setGraphic(DiffPanel.revertAllIcon());
+        revertAll.setTooltip(new Tooltip(DiffPanel.revertAllText()));
+        revertAll.setAccessibleText(DiffPanel.revertAllText());
+        revertAll.getStyleClass().add("git-history-tool-button");
+        revertAll.setMinWidth(Region.USE_PREF_SIZE);
+        revertAll.setOnAction(event -> diff.revertAll());
+        revertAll.disableProperty().bind(diff.canRevertAllProperty().not());
+        if (ofFile) {
+            // Beside the buttons of an editor tab there is little room: narrow, as in NetBeans.
+            field.setPrefWidth(FILE_FIELD_WIDTH);
+            contains.setPrefColumnCount(8);
+            compare.setPrefWidth(FILE_COMPARE_WIDTH);
+        }
+        refresh.setMinWidth(Region.USE_PREF_SIZE);
+        refresh.setOnAction(event -> refresh());
+        searchHistory.setMinWidth(Region.USE_PREF_SIZE);
+        searchHistory.getStyleClass().add("git-history-search-link");
+        // A history of some paths lists the commits that changed them, which may be a few of
+        // many: said where the commits are, so that a short list is not taken for all of them.
+        // The first thing to give way in a narrow view, down to nothing: its tooltip has it whole.
+        if (!paths.isEmpty()) {
+            String where = paths.size() == 1 ? paths.get(0) : NbBundle.getMessage(GitHistoryPane.class,
+                    "Git.history.paths.more", paths.get(0), paths.size() - 1);
+            // The path alone, which is long enough by itself: what it means is told when pointed at.
+            pathsNote.setText(where);
+            pathsNote.setAccessibleText(NbBundle.getMessage(GitHistoryPane.class, "Git.history.paths", where));
+            pathsNote.setTooltip(new Tooltip(NbBundle.getMessage(GitHistoryPane.class, "Git.history.paths",
+                    String.join("\n", paths))));
+        }
+        pathsNote.getStyleClass().add("git-history-paths");
+        pathsNote.setMnemonicParsing(false);
+        pathsNote.setMinWidth(0);
+        pathsNote.setVisible(!paths.isEmpty());
+        pathsNote.setManaged(!paths.isEmpty());
+        // As NetBeans lays it out: what steps through the diff and reads again, the filter, what
+        // is compared with, and at the far end the way to the whole Show History.
+        // The history of a file is in the tab of the file: no path to say there.
+        HBox bar = ofFile
+                ? new HBox(nextDifference, previousDifference, new Separator(Orientation.VERTICAL), revertAll,
+                        refresh, new Separator(Orientation.VERTICAL), filter, field, containsLabel, contains,
+                        compareLabel, compare, gap, searchHistory)
+                : new HBox(summaryMode, diffMode, new Separator(Orientation.VERTICAL), nextDifference,
+                        previousDifference, new Separator(Orientation.VERTICAL), beside, showAll, pathsNote, gap,
+                        filter, field, containsLabel, contains);
         bar.getStyleClass().add("git-history-bar");
         return bar;
     }
@@ -755,7 +1035,10 @@ final class GitHistoryPane extends BorderPane {
         list.setPlaceholder(placeholder);
         // The actions of a commit, for the keyboard too: the menu of its row, or of one of its rows.
         list.setContextMenu(menu);
-        list.setOnContextMenuRequested(event -> {
+        // Filled as the request comes down to the list, before the list shows its menu on the
+        // way back up: filled after, the menu shown would be the one of the request before, and
+        // none at all the first time.
+        list.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
             // Of the row that is pointed at, whichever is selected; of the one selected when it
             // is asked for with the keyboard. Below the rows there is none to offer it for.
             // With the keyboard on a link of a commit it is still the row selected that decides:
@@ -776,13 +1059,20 @@ final class GitHistoryPane extends BorderPane {
             }
             menu.getItems().setAll(items);
             if (items.isEmpty()) {
-                // Nothing to offer: no empty menu.
-                Platform.runLater(menu::hide);
+                // Nothing to offer: no empty menu, and the one of a row before is not left open.
+                menu.hide();
+                event.consume();
             }
         });
         list.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
             Row row = list.getSelectionModel().getSelectedItem();
-            if (row instanceof CommitRow commit && (event.getCode() == KeyCode.ENTER
+            if (row instanceof CommitRow commit && commit.expanded() && !rest(commit.commit()).isEmpty()
+                    && (event.getCode() == KeyCode.RIGHT && !isWholeMessage(commit.commit())
+                    || event.getCode() == KeyCode.LEFT && isWholeMessage(commit.commit()))) {
+                // One step further in than opened, and the first one back: the rest of its message.
+                setWholeMessage(commit.commit(), event.getCode() == KeyCode.RIGHT);
+                event.consume();
+            } else if (row instanceof CommitRow commit && (event.getCode() == KeyCode.ENTER
                     || event.getCode() == KeyCode.SPACE
                     || (event.getCode() == KeyCode.RIGHT && !commit.expanded())
                     || (event.getCode() == KeyCode.LEFT && commit.expanded()))) {
@@ -920,9 +1210,11 @@ final class GitHistoryPane extends BorderPane {
         Criteria criteria = criteria();
         long asked = searches.incrementAndGet();
         searched = criteria;
+        startedFrom = null;
         commits.clear();
         more = false;
         expanded.clear();
+        wholeMessages.clear();
         allChanges.clear();
         readingChanges.clear();
         // What the diff was of is of the commits before.
@@ -968,6 +1260,7 @@ final class GitHistoryPane extends BorderPane {
                 if (history != null) {
                     commits.addAll(history.commits());
                     more = history.more();
+                    startedFrom = history.start();
                 }
                 showRows();
             });
@@ -980,7 +1273,9 @@ final class GitHistoryPane extends BorderPane {
             return;
         }
         long asked = searches.get();
-        Criteria criteria = searched;
+        // Of the history the commits shown are of: from where their search started, not from
+        // where the branch stands by now.
+        Criteria criteria = GitLog.startingAt(searched, startedFrom);
         int skip = commits.size();
         readingMore = true;
         moreProblem = null;
@@ -1016,10 +1311,11 @@ final class GitHistoryPane extends BorderPane {
                     return;
                 }
                 boolean wasAsking = currentRow() instanceof MoreRow;
-                // Those not shown yet: a commit made on the branch since the page before moves
+                // Those not shown yet. They are asked for from where the search started, and so
+                // are the ones that follow those shown; where that is not known - a reader that
+                // does not tell it - a commit made on the branch since the page before moves
                 // every one after it down by one, and the first of this page is then the last of
-                // that one. Listed once, as each row is of one commit. One that the move left
-                // between two pages is found by searching again.
+                // that one. Listed once either way, as each row is of one commit.
                 Set<String> shown = new HashSet<>();
                 commits.forEach(commit -> shown.add(commit.id()));
                 history.commits().stream().filter(commit -> shown.add(commit.id())).forEach(commits::add);
@@ -1058,6 +1354,8 @@ final class GitHistoryPane extends BorderPane {
 
     /** Opens {@code commit} to its message and files, or closes it. */
     void toggle(Commit commit) {
+        // Opened again, its message is as that of any commit opened: its first line.
+        wholeMessages.remove(commit.id());
         if (!expanded.remove(commit.id())) {
             expanded.add(commit.id());
             if (showAll.isSelected()) {
@@ -1065,6 +1363,36 @@ final class GitHistoryPane extends BorderPane {
             }
         }
         showRows();
+    }
+
+    /**
+     * Shows the message of {@code commit} whole under its first line, or the first line alone
+     * again: a commit that is opened shows its files, which a long message would put far below.
+     * Nothing for one that is not opened, or whose message is one line.
+     */
+    void setWholeMessage(Commit commit, boolean whole) {
+        if (!expanded.contains(commit.id()) || rest(commit).isEmpty()
+                || whole == wholeMessages.contains(commit.id())) {
+            return;
+        }
+        if (whole) {
+            wholeMessages.add(commit.id());
+        } else {
+            wholeMessages.remove(commit.id());
+        }
+        // The row is the same, and as high as its lines by now: drawn again.
+        list.refresh();
+    }
+
+    /** Whether the message of {@code commit} is shown whole. */
+    boolean isWholeMessage(Commit commit) {
+        return wholeMessages.contains(commit.id());
+    }
+
+    /** The message of {@code commit} past its first line; empty for a message of one line. */
+    private static String rest(Commit commit) {
+        int firstLineEnd = commit.message().indexOf(commit.summary()) + commit.summary().length();
+        return commit.message().substring(Math.min(firstLineEnd, commit.message().length())).strip();
     }
 
     /** Reads all the files of {@code commit}, once; until they are read it lists those of the search. */
@@ -1138,12 +1466,15 @@ final class GitHistoryPane extends BorderPane {
         tablePlaceholder.pseudoClassStateChanged(FAILED, !searching && failure != null);
         if (isDiffMode()) {
             // Every commit with its files, opened or not: the table opens and closes them itself.
+            // Of one file, the commits alone: each has that file, and nothing to open.
             Set<String> all = new HashSet<>();
-            commits.forEach(commit -> all.add(commit.id()));
+            if (!ofFile) {
+                commits.forEach(commit -> all.add(commit.id()));
+            }
             shownCommits = (int) commits.stream().filter(commit -> HistoryRows.matches(commit, changesOf(commit),
                     field.getValue(), contains.getText())).count();
             table.show(HistoryRows.of(commits, all, this::changesOf, field.getValue(), contains.getText(), more, false),
-                    expanded, selected);
+                    ofFile ? Set.of() : expanded, selected);
             if (table.selected() == null) {
                 // Something to show the diff of, until the user chooses: the newest commit that
                 // is shown, as the filter leaves it. Also for a view that opens on the diff,
@@ -1267,6 +1598,50 @@ final class GitHistoryPane extends BorderPane {
         return list;
     }
 
+    /** What the bar says the commits are limited to, or {@code null} for those of the whole repository. */
+    String pathsNote() {
+        return paths.isEmpty() ? null : pathsNote.getText();
+    }
+
+    /**
+     * Has the path the history is of shown as the way to it: the repository, called
+     * {@code repository}, and each folder down to it a link, which hands {@code opener} the way
+     * of that folder in the repository - empty for the repository itself - to open its history.
+     * Nothing for a history of the whole repository, which has no way to show, nor for one of
+     * several paths, which is said as it was, nor for that of a file in its editor tab, whose bar
+     * says no path.
+     */
+    void setPathOpener(String repository, Consumer<String> opener) {
+        setPathOpener(repository, opener, Set.of());
+    }
+
+    /**
+     * As {@link #setPathOpener(String, Consumer)}, with the folders on the way that are not
+     * shown, by their way in the repository: those every file of a project is under, as
+     * {@code src/main/java}, which tell nothing one from another.
+     */
+    void setPathOpener(String repository, Consumer<String> opener, Set<String> omitted) {
+        if (paths.size() != 1 || ofFile) {
+            return;
+        }
+        GitHistoryPathWay way = new GitHistoryPathWay(repository, paths.get(0), opener, omitted);
+        // What it means is told when it is pointed at, as it was of the path alone.
+        Tooltip.install(way, pathsNote.getTooltip());
+        way.setAccessibleText(pathsNote.getAccessibleText());
+        bar.getChildren().set(bar.getChildren().indexOf(pathsShown), way);
+        pathsShown = way;
+    }
+
+    /** The way to the one path of the history, or {@code null} where it is not shown as one. */
+    GitHistoryPathWay pathWay() {
+        return pathsShown instanceof GitHistoryPathWay way ? way : null;
+    }
+
+    /** What is told of {@link #pathsNote()} when it is pointed at, or {@code null} with none. */
+    String pathsNoteTold() {
+        return pathsNote.isVisible() ? pathsNote.getTooltip().getText() : null;
+    }
+
     /** What is said in place of the rows when there are none. */
     String placeholderText() {
         return placeholder.getText();
@@ -1332,6 +1707,7 @@ final class GitHistoryPane extends BorderPane {
         private final Label who = new Label();
         private final Label summary = new Label();
         private final Label body = new Label();
+        private final Hyperlink messageLink = new Hyperlink();
         private final HBox commitBox;
         private final Label kind = new Label();
         private final Label folder = new Label();
@@ -1360,7 +1736,17 @@ final class GitHistoryPane extends BorderPane {
             summary.getStyleClass().add("git-history-summary");
             Region gap = new Region();
             HBox.setHgrow(gap, Priority.ALWAYS);
-            VBox text = new VBox(new HBox(id, gap, who), summary, body);
+            messageLink.getStyleClass().add("git-history-message-link");
+            // Chosen with the keyboard as its row is, with Right and Left: not a stop of its own.
+            messageLink.setFocusTraversable(false);
+            messageLink.setOnAction(event -> {
+                // Chosen once, it is not shown as a link followed.
+                messageLink.setVisited(false);
+                if (getItem() instanceof CommitRow row) {
+                    setWholeMessage(row.commit(), !isWholeMessage(row.commit()));
+                }
+            });
+            VBox text = new VBox(new HBox(id, gap, who), summary, body, messageLink);
             HBox.setHgrow(text, Priority.ALWAYS);
             commitBox = new HBox(arrowBox, text);
             commitBox.setAlignment(Pos.TOP_LEFT);
@@ -1426,16 +1812,20 @@ final class GitHistoryPane extends BorderPane {
             id.setText(commit.shortId());
             who.setText(who(commit));
             summary.setText(commit.summary());
-            // Opened, the first line is there whole, and the rest of the message follows it.
+            // Opened, the first line is there whole. The rest of the message follows it when
+            // asked for: by itself it may be many lines, with the files of the commit far below.
             summary.setWrapText(row.expanded());
             whole.setText(commit.summary());
             summary.setTooltip(commit.summary().isEmpty() ? null : whole);
-            int firstLineEnd = commit.message().indexOf(commit.summary()) + commit.summary().length();
-            String rest = commit.message().substring(Math.min(firstLineEnd, commit.message().length())).strip();
-            boolean shown = row.expanded() && !rest.isEmpty();
+            String rest = rest(commit);
+            boolean more = row.expanded() && !rest.isEmpty();
+            boolean shown = more && isWholeMessage(commit);
             body.setText(shown ? rest : "");
             body.setVisible(shown);
             body.setManaged(shown);
+            messageLink.setText(message(shown ? "Git.history.message.less" : "Git.history.message.more"));
+            messageLink.setVisible(more);
+            messageLink.setManaged(more);
             setGraphic(commitBox);
             setAccessibleText(NbBundle.getMessage(GitHistoryPane.class,
                     row.expanded() ? "Git.history.commit.expanded" : "Git.history.commit.collapsed",

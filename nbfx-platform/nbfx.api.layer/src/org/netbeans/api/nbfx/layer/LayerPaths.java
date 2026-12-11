@@ -71,6 +71,14 @@ public final class LayerPaths {
     /** Registered wizards, by id. */
     public static final String WIZARDS = "NbFx/Wizards";
 
+    /**
+     * Registered elements of the editor tabs: under {@code NbFx/MultiViews/<mimeType>} those of
+     * the tabs of one MIME type, and in the folder itself those of the tabs of every type.
+     *
+     * @since 1.6
+     */
+    public static final String MULTIVIEWS = "NbFx/MultiViews";
+
     /** The file-name suffix used for action references in the menu/tool bar folders. */
     public static final String REF_SUFFIX = ".ref";
 
