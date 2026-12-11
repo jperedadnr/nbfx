@@ -45,11 +45,6 @@ final class FoldingCodeTextModel extends CodeTextModel {
     }
 
     @Override
-    public boolean isFoldingSupported() {
-        return true;
-    }
-
-    @Override
     public List<FoldRange> getFoldRanges(int start, int end) {
         List<FoldRange> ranges = new ArrayList<>();
         int last = -1;

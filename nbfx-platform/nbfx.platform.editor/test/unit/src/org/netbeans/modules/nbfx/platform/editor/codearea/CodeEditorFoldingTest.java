@@ -393,11 +393,6 @@ public class CodeEditorFoldingTest {
         fx(() -> {
             CodeTextModel other = new CodeTextModel() {
                 @Override
-                public boolean isFoldingSupported() {
-                    return true;
-                }
-
-                @Override
                 public List<FoldRange> getFoldRanges(int start, int end) {
                     return start <= 1 && end >= 1 ? List.of(new FoldRange(1, 3)) : List.of();
                 }
@@ -501,7 +496,7 @@ public class CodeEditorFoldingTest {
     }
 
     private static List<FoldRange> collapsed(CodeEditor editor) throws Exception {
-        return fx(() -> editor.codeArea.getCollapsedRanges());
+        return fx(() -> FoldAccess.collapsed(editor.codeArea));
     }
 
     private static com.sun.jfx.incubator.scene.control.richtext.VFlow flow(CodeEditor editor) {
