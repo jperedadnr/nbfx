@@ -662,8 +662,11 @@ public class GitToolBarTest {
             org.junit.Assume.assumeNoException("needs links", ex);
         }
         assertTrue(GitSelection.sameTree(link, repository));
+        assertTrue("normalized paths for the same folder match without disk lookup",
+                GitSelection.sameTree(repository.resolve("absent").resolve(".."), repository));
         assertFalse(GitSelection.sameTree(repository("another"), repository));
         assertFalse(GitSelection.sameTree(link, null));
+        assertFalse(GitSelection.sameTree(null, repository));
         INFOS.put(repository, info(repository, "main", null, true));
         GitSelection selection = selection();
         GitCommand create = command(GitCommand.CREATE_BRANCH, selection.noBranchProperty());

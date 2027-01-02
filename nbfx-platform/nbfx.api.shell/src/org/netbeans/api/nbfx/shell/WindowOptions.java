@@ -28,7 +28,7 @@ import org.netbeans.api.nbfx.resources.ResourceRef;
  * @param kind window kind
  * @param profile explicit chrome profile, or {@code null} to resolve one
  * @param title optional window title
- * @param icon optional window icon
+ * @param icon optional window icon; a {@link ResourceRef} requires an installed, enabled owning module
  * @param owner optional owner window
  * @param modal whether the window is modal
  * @param width initial width
@@ -118,6 +118,10 @@ public record WindowOptions(
             return this;
         }
 
+        /**
+         * Sets the optional window icon. A {@link ResourceRef} resolves only through an installed,
+         * enabled module; a missing or disabled module is logged and the icon is skipped.
+         */
         public Builder icon(ResourceRef icon) {
             this.icon = icon;
             return this;

@@ -774,8 +774,11 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
   views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
   removed and detached-window scoped-command ownership stays with the existing sink.
-- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
-  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
+- Review fix: layer-registered commands follow the global `ActionContext` unless they override
+  `Command.scopesToActiveDocument()` to return `true`; the old `ScopedLayerCommand` document
+  binding is not retained by default. `Command.scopesToActiveDocument()` opts document-bound
+  commands (editor active-document commands, Find Usages, GoTo/Inspect, close-document) into a
+  `ProxyLookup` that
   puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
   (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
   the global `ActionContext`, so with editor A active and project B selected in the focused Projects
@@ -818,7 +821,7 @@ split/minimize/maximize/drop behavior and tests are preserved.
   static changes fire an internal change event so the observable `Theme` stays in sync. Public
   mode/theme/accent changes and scope mutation are FX-thread-only and fail unknown ids
   deterministically. Scene application preserves token-default ordering and keeps the active accent
-  overlay immediately after the theme sheet, including when no theme sheet is available.
+  overlay immediately after the theme sheet when both are available.
 - Typed tokens are resolved snapshots over all registered component token stylesheets, then the
   theme, then the active accent overlay, with alias following and bounded cycle protection; token
   ids are CSS property names and typed accessors return empty for missing/unparseable values.
@@ -873,6 +876,15 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
   `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
   slices, and the reference no longer claims About icons are applied today.
+- Follow-up fixes: embedded shells apply `ShellBranding.emptyEditorText()` from their supplied
+  lookup to the main pane placeholder (and `ContentManagerService` applies the default lookup
+  branding for its standalone main pane); `platform.product` is autoload-only build tooling so
+  SnakeYAML is not loaded in
+  the runtime shell; the provider generator requires its package to be in the product module
+  code-name namespace; `emptyEditorText` is selected from the shell context lookup and applied to
+  the main editor placeholder; `ProductIdentity`/`ResourceRef`/`WindowOptions` document module
+  ownership; invalid variant family ids report `$.family.id`; and the sample descriptor is loaded
+  and validated by a test.
 
 ### 34. Review resolution: embedded shell mode
 
@@ -909,7 +921,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
   host stage as closable/hideable; a failed frame setup clears its fields before rollback so frame
   and region host are closed once. `ShellEmbedding.close()` documentation states that open content
   is discarded without confirmation and `context()` returns null afterwards; without a product the
-  embedded path does not consult `ShellBranding` identity hooks.
+  embedded path does not consult `ShellBranding` identity hooks beyond the behavioral
+  `emptyEditorText()` applied from its lookup.
 - UX review fixes: component stylesheet precedes host sheets so host themes win; product stylesheet
   resolution is cached and missing resources warn/skip; `ShellEmbedding` exposes the stylesheet list
   for hosts that want explicit ordering; close clears static listener/runtime/platform state and

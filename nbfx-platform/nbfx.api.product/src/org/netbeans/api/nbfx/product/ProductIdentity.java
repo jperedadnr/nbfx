@@ -23,7 +23,8 @@ import java.net.URI;
 /**
  * Immutable product identity used by runtime UI, About, diagnostics and packaging.
  *
- * @param id stable product namespace/id
+ * @param id stable product identity; a descriptor loaded by {@code platform.product} requires
+ *           a NetBeans module code-name base that owns product resources
  * @param name localized user-visible product name supplied by the provider
  * @param version product version
  * @param vendor optional vendor name

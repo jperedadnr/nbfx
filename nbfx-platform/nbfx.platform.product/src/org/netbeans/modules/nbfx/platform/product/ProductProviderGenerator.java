@@ -65,6 +65,11 @@ public final class ProductProviderGenerator {
             throw new IllegalArgumentException("className is not a valid Java class name: "
                     + className);
         }
+        String productModule = product.identity().id();
+        if (!packageName.equals(productModule) && !packageName.startsWith(productModule + ".")) {
+            throw new IllegalArgumentException("packageName must be in product module "
+                    + productModule + " or one of its subpackages: " + packageName);
+        }
 
         StringBuilder out = new StringBuilder(2048);
         out.append("package ").append(packageName).append(";\n\n")
