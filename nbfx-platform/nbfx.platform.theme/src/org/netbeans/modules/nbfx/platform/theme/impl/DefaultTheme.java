@@ -27,7 +27,10 @@ import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemeTokens;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 
-/** Immutable manager theme snapshot with lazily parsed typed tokens. */
+/**
+ * Immutable manager theme snapshot whose typed tokens come from the shared background cache.
+ * The first token access may wait for a cold cache entry; subsequent accesses are cached.
+ */
 final class DefaultTheme implements Theme {
 
     private final String id;
@@ -50,7 +53,6 @@ final class DefaultTheme implements Theme {
                     AccentSchemes.resourcePath(accentScheme, dark)));
         }
         this.stylesheets = List.copyOf(refs);
-        DefaultThemeTokens.prefetch(id, accentScheme, mode == ThemeMode.DARK);
     }
 
     @Override

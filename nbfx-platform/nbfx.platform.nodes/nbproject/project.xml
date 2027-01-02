@@ -81,13 +81,13 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.views</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.14</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.15</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.nodes</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.1</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.2</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.resources</code-name-base>
