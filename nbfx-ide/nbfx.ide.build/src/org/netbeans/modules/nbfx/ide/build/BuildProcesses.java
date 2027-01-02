@@ -45,7 +45,9 @@ public final class BuildProcesses {
      * @param name     the name of the build, for its progress
      * @param steps    gives the processes to run, in order. It is called on the background thread
      *                 that runs them, so it may resolve the project and read its files; an empty
-     *                 list means the project has the command disabled, which the output then says
+     *                 list means the project has the command disabled, which the output then says,
+     *                 and a {@link NothingToRunException} that it has nothing to run, with the
+     *                 reason the output says instead
      * @param kinds    what a line of a process's output stream is, for its colour
      * @return the running build, to cancel it
      */
@@ -55,5 +57,19 @@ public final class BuildProcesses {
         progress.start(name, control::stop, control);
         ProcessRunner.run(steps, output, kinds, control, progress::finish);
         return control::stop;
+    }
+
+    /**
+     * For what gives the processes of a build, and waits for something to do so - an answer of
+     * the user: {@code action} is run, once, if the build is stopped while its processes are
+     * still being resolved, so that the wait can end; at once when the build is stopped
+     * already. It is run on the thread that stops the build. Called on the thread that
+     * resolves the processes; on any other it does nothing.
+     *
+     * @param action what ends the wait; {@code null} when the wait is over
+     * @since 1.3
+     */
+    public static void onStop(Runnable action) {
+        ProcessRunner.onStop(action);
     }
 }

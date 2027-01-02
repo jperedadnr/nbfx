@@ -68,14 +68,15 @@ public final class MavenBuildActionProvider implements BuildActionProvider {
     /**
      * Starts {@code command} as {@code mvn} processes, with what the project's {@code nbactions.xml}
      * maps it to or else its default goals. The project is only read once the build's own thread
-     * runs: nothing here blocks the caller.
+     * runs: nothing here blocks the caller. Where the project has nothing to run for the command,
+     * the output says why: it is an aggregator, or its mappings disable the command.
      */
     @Override
     public BuildExecution start(Path dir, String command, BuildOutput output, BuildProgress progress) {
         if (MavenActions.defaultGoals(command) == null) {
             return null;
         }
-        return BuildProcesses.start("maven", () -> MavenActions.forCommand(dir, command), output, progress,
+        return BuildProcesses.start("maven", () -> MavenActions.toRun(dir, command), output, progress,
                 MavenGoals::lineKind);
     }
 

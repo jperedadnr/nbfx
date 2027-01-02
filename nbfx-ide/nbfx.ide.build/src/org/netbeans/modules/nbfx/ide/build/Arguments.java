@@ -24,15 +24,18 @@ import java.util.List;
 /**
  * The arguments of a build tool as one line of text, for the user to change, and back: words
  * apart by blanks, a word with blanks in it between quotes, single or double. Nothing else is
- * special - no escapes, no variables -, so a Windows path stays as it is.
+ * special - no escapes, no variables -, so a Windows path stays as it is. For every place that
+ * shows the user what a tool is given as a line to write in, so that all of them read it alike.
+ *
+ * @since 1.3
  */
-final class Arguments {
+public final class Arguments {
 
     private Arguments() {
     }
 
     /** The words of {@code line}; quotes keep the blanks between them and are not part of the word. */
-    static List<String> parse(String line) {
+    public static List<String> parse(String line) {
         List<String> words = new ArrayList<>();
         if (line == null) {
             return words;
@@ -69,7 +72,7 @@ final class Arguments {
     }
 
     /** {@code words} as a line that {@link #parse} reads back as them. */
-    static String format(List<String> words) {
+    public static String format(List<String> words) {
         StringBuilder line = new StringBuilder();
         for (String word : words) {
             if (line.length() > 0) {

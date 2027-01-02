@@ -206,6 +206,64 @@ public class ProcessRunnerTest {
         assertTrue(output.text(), output.text().contains("\n[exit "));
     }
 
+    /** A run with nothing to run says why, as it was told, and one with no steps that the command is disabled. */
+    @Test
+    public void aRunWithNothingToRunSaysWhy() throws Exception {
+        Output output = new Output();
+        CountDownLatch finished = new CountDownLatch(1);
+        ProcessRunner.run(() -> {
+            throw new NothingToRunException("An aggregator builds nothing to run.");
+        }, output, line -> BuildOutput.Kind.NORMAL, new ProcessRunner.Control(), finished::countDown);
+        assertTrue(finished.await(20, TimeUnit.SECONDS));
+        assertEquals("An aggregator builds nothing to run.\n", output.text());
+
+        Output disabled = new Output();
+        CountDownLatch over = new CountDownLatch(1);
+        ProcessRunner.run(List::of, disabled, line -> BuildOutput.Kind.NORMAL, new ProcessRunner.Control(), over::countDown);
+        assertTrue(over.await(20, TimeUnit.SECONDS));
+        assertTrue(disabled.text(), disabled.text().contains("its configuration disables it"));
+        assertFalse(disabled.text(), disabled.text().contains("failed"));
+    }
+
+    /** A run stopped while what gives its processes waits tells it so, and runs none of them. */
+    @Test
+    public void aRunStoppedWhileItsProcessesAreResolvedEndsTheWait() throws Exception {
+        Output output = new Output();
+        ProcessRunner.Control control = new ProcessRunner.Control();
+        CountDownLatch waiting = new CountDownLatch(1);
+        CountDownLatch told = new CountDownLatch(1);
+        CountDownLatch finished = new CountDownLatch(1);
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"));
+        ProcessRunner.run(() -> {
+            BuildProcesses.onStop(told::countDown);
+            waiting.countDown();
+            try {
+                assertTrue(told.await(20, TimeUnit.SECONDS));
+            } catch (InterruptedException ex) {
+                throw new IllegalStateException(ex);
+            }
+            BuildProcesses.onStop(null);
+            return List.of(new BuildProcess(List.of(dir.resolve("nbfx-no-such-executable").toString()), dir));
+        }, output, line -> BuildOutput.Kind.NORMAL, control, finished::countDown);
+        assertTrue(waiting.await(20, TimeUnit.SECONDS));
+        control.stop();
+        assertTrue(finished.await(20, TimeUnit.SECONDS));
+        assertEquals("nothing was started, and nothing failed", "", output.text());
+
+        // Stopped already: told at once. And on another thread than the one that resolves: nothing.
+        CountDownLatch late = new CountDownLatch(1);
+        CountDownLatch over = new CountDownLatch(1);
+        ProcessRunner.run(() -> {
+            BuildProcesses.onStop(late::countDown);
+            return List.of();
+        }, new Output(), line -> BuildOutput.Kind.NORMAL, control, over::countDown);
+        assertTrue(over.await(20, TimeUnit.SECONDS));
+        assertEquals(0, late.getCount());
+        BuildProcesses.onStop(() -> {
+            throw new AssertionError("no build is resolved on this thread");
+        });
+    }
+
     /** The environment and the errors of a step, and a step that cannot start. */
     @Test
     public void aStepHasItsEnvironmentItsErrorsAndItsFailureToStart() throws Exception {

@@ -77,6 +77,7 @@ final class ProcessRunner {
 
         private final AtomicReference<ExecutionHandle> current = new AtomicReference<>();
         private volatile boolean stopped;
+        private Runnable whenStopped;
 
         /** The process running now is {@code process}; {@code null} between two processes and after the last. */
         void running(ExecutionHandle process) {
@@ -115,7 +116,15 @@ final class ProcessRunner {
          * the compiler, the tests, the application - and no further step.
          */
         void stop() {
-            stopped = true;
+            Runnable told;
+            synchronized (this) {
+                stopped = true;
+                told = whenStopped;
+                whenStopped = null;
+            }
+            if (told != null) {
+                told.run();
+            }
             ExecutionHandle running = current.get();
             if (running != null) {
                 running.stop();
@@ -125,9 +134,44 @@ final class ProcessRunner {
         boolean isStopped() {
             return stopped;
         }
+
+        /**
+         * What to run when the run is stopped, once: now when it already is. {@code null}
+         * forgets what was given before.
+         */
+        void onStop(Runnable action) {
+            synchronized (this) {
+                if (!stopped || action == null) {
+                    whenStopped = action;
+                    return;
+                }
+            }
+            action.run();
+        }
     }
 
+    /** The run whose processes the current thread is resolving. */
+    private static final ThreadLocal<Control> RESOLVING = new ThreadLocal<>();
+
     private ProcessRunner() {
+    }
+
+    /** As {@link BuildProcesses#onStop}. */
+    static void onStop(Runnable action) {
+        Control control = RESOLVING.get();
+        if (control != null) {
+            control.onStop(action);
+        }
+    }
+
+    private static List<BuildProcess> resolved(Supplier<List<BuildProcess>> steps, Control control) {
+        RESOLVING.set(control);
+        try {
+            return steps.get();
+        } finally {
+            RESOLVING.remove();
+            control.onStop(null);
+        }
     }
 
     /**
@@ -136,7 +180,8 @@ final class ProcessRunner {
      *
      * @param steps    gives the processes; called on the daemon thread, as resolving them may read
      *                 the project. {@code null} from it is "no build tool", an empty list "the
-     *                 project has this command disabled": either is said in the console
+     *                 project has this command disabled": either is said in the console, and so
+     *                 is the reason of a {@link NothingToRunException} it throws
      * @param kinds    the kind of a line of the output stream
      * @param control  stops the run
      * @param onFinish invoked once the run is over; may be {@code null}
@@ -145,7 +190,10 @@ final class ProcessRunner {
             Control control, Runnable onFinish) {
         Thread thread = new Thread(() -> {
             try {
-                execute(steps.get(), console, kinds, control);
+                execute(resolved(steps, control), console, kinds, control);
+            } catch (NothingToRunException ex) {
+                // Not a failure: the project has nothing for the command, and says why.
+                console.append(ex.getMessage() + "\n");
             } catch (RuntimeException ex) {
                 console.append("\n[failed: " + ex + "]\n", Kind.ERROR);
             } finally {
