@@ -21,6 +21,8 @@ package org.netbeans.modules.nbfx.platform.content;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javafx.scene.Node;
 import org.junit.After;
 import org.junit.Test;
@@ -110,6 +112,153 @@ public class SourceRouterTest {
         assertEquals(List.of("test:file.a", "test:file.b", "test:file.c"),
                 manager.openContent().stream().map(content -> content.id().value()).toList());
         assertEquals("test:file.a", manager.activeContent().getValue().id().value());
+    }
+
+    @Test
+    public void sourceOpenAlwaysActivatesFirstAndReleasesDuplicateCandidates() throws Exception {
+        AtomicInteger firstClose = new AtomicInteger();
+        AtomicInteger firstDispose = new AtomicInteger();
+        Attachment first = new Attachment(firstClose, firstDispose);
+        SourceHandler firstHandler = new Handler("first", 0, Set.of(TransferKind.TEXT),
+                source -> List.of(content("test:same", "first", first)));
+        AtomicInteger otherClose = new AtomicInteger();
+        AtomicInteger otherDispose = new AtomicInteger();
+        SourceHandler otherHandler = new Handler("other", 0, Set.of(TransferKind.TEXT),
+                source -> List.of(content("test:other", "other",
+                        new Attachment(otherClose, otherDispose))));
+        AtomicInteger duplicateClose = new AtomicInteger();
+        AtomicInteger duplicateDispose = new AtomicInteger();
+        AtomicReference<Content> candidate = new AtomicReference<>();
+        SourceHandler duplicateHandler = new Handler("duplicate", 0, Set.of(TransferKind.TEXT),
+                source -> {
+                    Content content = content("test:same", "duplicate",
+                            new Attachment(duplicateClose, duplicateDispose));
+                    candidate.set(content);
+                    return List.of(content);
+                });
+        AtomicReference<SourceHandler> handler = new AtomicReference<>(firstHandler);
+        DefaultContentManager manager = new DefaultContentManager(() -> List.of(handler.get()));
+
+        manager.open(ContentSource.of(TransferKind.TEXT, "first"));
+        Content original = manager.find(ContentId.of("test:same")).orElseThrow();
+        assertSame(original, manager.activeContent().getValue());
+
+        handler.set(otherHandler);
+        manager.open(ContentSource.of(TransferKind.TEXT, "other"));
+        assertEquals("test:other", manager.activeContent().getValue().id().value());
+        assertEquals("test:same", original.id().value());
+
+        handler.set(duplicateHandler);
+        manager.open(ContentSource.of(TransferKind.TEXT, "duplicate"));
+        assertEquals("duplicate open does not add a second content", 2, manager.openContent().size());
+        assertSame("duplicate open reuses the open instance", original,
+                manager.find(ContentId.of("test:same")).orElseThrow());
+        assertSame("the first resulting content is activated", original,
+                manager.activeContent().getValue());
+        assertEquals("an unopened duplicate is disposed, not closed", 0, duplicateClose.get());
+        assertEquals(1, duplicateDispose.get());
+        assertEquals(0, firstClose.get());
+        assertEquals(0, firstDispose.get());
+    }
+
+    @Test
+    public void duplicateCleanupFailureDoesNotFailAnOpenedContent() throws Exception {
+        AtomicInteger duplicateDispose = new AtomicInteger();
+        SourceHandler original = new Handler("original", 0, Set.of(TransferKind.TEXT),
+                source -> List.of(content("test:same", "original")));
+        SourceHandler duplicate = new Handler("duplicate", 0, Set.of(TransferKind.TEXT),
+                source -> List.of(new Content() {
+                    @Override
+                    public ContentId id() {
+                        return ContentId.of("test:same");
+                    }
+
+                    @Override
+                    public String instanceKey() {
+                        return "duplicate";
+                    }
+
+                    @Override
+                    public ContentKind kind() {
+                        return ContentKind.VIEW;
+                    }
+
+                    @Override
+                    public String title() {
+                        return "duplicate";
+                    }
+
+                    @Override
+                    public Node node() {
+                        return null;
+                    }
+
+                    @Override
+                    public Lookup getLookup() {
+                        return Lookup.EMPTY;
+                    }
+
+                    @Override
+                    public ContentRequirements requirements() {
+                        return ContentRequirements.SESSION_ONLY;
+                    }
+
+                    @Override
+                    public boolean canClose() {
+                        return true;
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+
+                    @Override
+                    public ContentState saveState() {
+                        return ContentState.empty(id(), instanceKey());
+                    }
+
+                    @Override
+                    public void dispose() {
+                        duplicateDispose.incrementAndGet();
+                        throw new IllegalStateException("cleanup failed");
+                    }
+                }));
+        AtomicReference<SourceHandler> handler = new AtomicReference<>(original);
+        DefaultContentManager manager = new DefaultContentManager(() -> List.of(handler.get()));
+
+        manager.open(ContentSource.of(TransferKind.TEXT, "original"));
+        Content opened = manager.find(ContentId.of("test:same")).orElseThrow();
+        handler.set(duplicate);
+        manager.open(ContentSource.of(TransferKind.TEXT, "duplicate"));
+
+        assertEquals(1, duplicateDispose.get());
+        assertEquals(1, manager.openContent().size());
+        assertSame("the opened content remains active after cleanup failure", opened,
+                manager.activeContent().getValue());
+    }
+
+    @Test
+    public void priorityFailureAndNullSourceKindsAreWrapped() {
+        SourceHandler brokenPriority = new Handler("broken-priority", 0,
+                Set.of(TransferKind.TEXT), source -> List.of(content("test:priority", "one"))) {
+            @Override
+            public int priority() {
+                throw new IllegalStateException("priority failed");
+            }
+        };
+        ContentCreationException priority = assertThrows(ContentCreationException.class,
+                () -> SourceRouter.open(ContentSource.of(TransferKind.TEXT, "x"),
+                        List.of(brokenPriority)));
+        assertTrue(priority.getMessage().contains("declaring priority"));
+        assertEquals("priority failed", priority.getCause().getMessage());
+
+        SourceHandler nullKinds = new Handler("null-kinds", 0, null,
+                source -> List.of(content("test:kinds", "one")));
+        ContentCreationException kinds = assertThrows(ContentCreationException.class,
+                () -> SourceRouter.open(ContentSource.of(TransferKind.TEXT, "x"),
+                        List.of(nullKinds)));
+        assertTrue(kinds.getMessage().contains("declaring source kinds"));
+        assertTrue(kinds.getCause() instanceof NullPointerException);
     }
 
     @Test
@@ -214,7 +363,14 @@ public class SourceRouterTest {
         assertSame(alpha, resolved.handler());
     }
 
+    private record Attachment(AtomicInteger closes, AtomicInteger disposes) {
+    }
+
     private static Content content(String id, String key) {
+        return content(id, key, new Attachment(new AtomicInteger(), new AtomicInteger()));
+    }
+
+    private static Content content(String id, String key, Attachment attachment) {
         return new Content() {
             @Override
             public ContentId id() {
@@ -258,6 +414,9 @@ public class SourceRouterTest {
 
             @Override
             public void close() {
+                if (attachment != null) {
+                    attachment.closes().incrementAndGet();
+                }
             }
 
             @Override
@@ -267,6 +426,9 @@ public class SourceRouterTest {
 
             @Override
             public void dispose() {
+                if (attachment != null) {
+                    attachment.disposes().incrementAndGet();
+                }
             }
         };
     }

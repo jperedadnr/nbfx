@@ -55,7 +55,12 @@ public interface Theme {
      */
     List<ResourceRef> stylesheets();
 
-    /** Typed and raw token snapshot of this theme.
+    /**
+     * Typed and raw token snapshot of this theme. Implementations may load the snapshot on first
+     * access; when loading is backed by files parsed off the JavaFX Application Thread, the first
+     * call can wait for that background parse. Later calls return the cached snapshot.
+     *
+     * @return the token snapshot, never {@code null}
      * @since 1.0
      */
     ThemeTokens tokens();
