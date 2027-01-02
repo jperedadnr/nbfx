@@ -754,8 +754,10 @@ through scopes, with hide/dispose cleanup) and optional paired light/dark `Theme
 (selected by effective scheme and followed on live OS changes until the user chooses a theme),
 `platform.theme` 1.4 background `CompletableFuture` token caching with user-theme `WatchService`
 invalidation, and tests for live scopes, token cache refresh, background loading, paired defaults
-and validator parity. The main/detached/dialog/popup live matrix is covered; remaining CJAP-3 work
-is `platform.design`.
+and validator parity. Runtime review follow-ups limit prefetching to the active theme, document
+cold-cache waits, evict failed parses, refresh open scopes on user-theme edits and coalesce registry
+reapplies. The main/detached/dialog/popup live matrix is covered; remaining CJAP-3 work is
+`platform.design`.
 
 #### T6.2 — Default design system
 

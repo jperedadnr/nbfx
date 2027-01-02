@@ -807,11 +807,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - `api.theme` is the public contract owner; the old public package in `platform.theme` moves there
   without split packages, and `platform.theme` keeps only its implementation package plus the
   legacy `NbfxTheme` engine facade (internalized in C6-3; no public package is exported by
-  `platform.theme` since 1.2). The API module is toolkit-facing T2-FX, depends at runtime only on
-  `api.resources` and JavaFX, and owns no engine state, CSS parsing or file I/O. Its build-time
-  `@ThemeTokenRegistration` processor lives with the annotation in `api.theme` (with build-scope
-  `api.layer`/`org.openide.filesystems`/`org.openide.util` dependencies), so consumers depending
-  only on `api.theme` generate their `NbFx/ThemeTokens` layer entries.
+  `platform.theme` since 1.2). The API module is toolkit-facing T2-FX, depends on `api.resources`
+  and JavaFX plus `api.layer`/`org.openide.filesystems`/`org.openide.util` for its build-time
+  annotation processors, and owns no engine state, CSS parsing or file I/O. Its
+  `@ThemeTokenRegistration` and `@ThemeRegistration` processors live with their annotations in
+  `api.theme`, so consumers depending only on `api.theme` generate their `NbFx/ThemeTokens` and
+  `NbFx/Themes` layer entries.
 - One stateful engine remains: `DefaultThemeManager` wraps the existing theme engine's preferences,
   bundled/user theme discovery, OS color-scheme following and window/scene application; legacy
   static changes fire an internal change event so the observable `Theme` stays in sync. Public
@@ -1194,6 +1195,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   registered-theme recovery, and validator parity. Reference, implementation plan, PLAN rows,
   `api.theme`/`platform.theme` `apichanges.xml` and figures are updated; `platform.theme` is 1.4
   as the internal runtime and API snapshot top-level types are unchanged.
+- Runtime review follow-ups: only the active theme is prefetched by the manager (`themes()` lists
+  without parsing every theme); `Theme.tokens()` documents that its first cold-cache access may
+  wait for the background parse while later accesses are cached; failed parse futures are evicted
+  so the next access retries; live scopes subscribe weakly to token invalidation and reapply the
+  current theme when a user theme file changes; and off-FX `ThemeRegistry` invalidation coalesces
+  burst reapply requests into one FX-thread reapply.
 
 
 ## Consequences

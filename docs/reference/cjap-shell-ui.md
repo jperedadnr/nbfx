@@ -1928,8 +1928,12 @@ and `ThemeTokenProvider` resources must target `.root, .nbfx-theme-scope` so the
 a scene and an embedded scope; the `@ThemeTokenRegistration` processor lives in `api.theme` with
 the annotation. Parsed snapshots are cached in the background keyed by theme, accent, mode and the
 current token stylesheet list, so scopes and manager refreshes do not reread CSS on the FX thread.
-A daemon `WatchService` on the user `nbfx-themes` folder invalidates the cache when an overlay or
-sidecar changes, and token/theme registration invalidation clears derived snapshots as well.
+Only the active theme is prefetched by the manager; listing themes does not parse every theme.
+`Theme.tokens()` may wait on first access to a cold cache while parsing runs off the FX thread,
+and later accesses are cached; failed parses are evicted so a later call retries. A daemon
+`WatchService` on the user `nbfx-themes` folder invalidates the cache when an overlay or sidecar
+changes; token/theme registration invalidation clears derived snapshots as well, and live scopes
+reapply themselves so edited user-theme tokens reach their `tokens()` snapshot.
 
 ### 14.2 ThemeManager
 
@@ -2029,9 +2033,9 @@ bad registration cannot break startup or the theme menu. The applied scene recor
 so if a selected registered theme's layer entry disappears, the next reapply/theme switch
 recognizes and removes its stale sheet before applying the bundled fallback. Registry invalidation
 also clears cached token snapshots and reapplies the active theme on the FX thread (deferring via
-`Platform.runLater` or ignoring when no toolkit runs), so a removed selected registration drops its
-stale sheet immediately without an explicit reapply and a newly registered theme enters live scenes
-and menus. `ThemeRegistrationSupport` and the `api.theme` processor keep separate copies of the
+`Platform.runLater`, coalescing off-FX bursts into one reapply, and ignoring when no toolkit runs),
+so a removed selected registration drops its stale sheet immediately without an explicit reapply
+and a newly registered theme enters live scenes and menus. `ThemeRegistrationSupport` and the `api.theme` processor keep separate copies of the
 validation rules for module layering; `ThemeRegistrationParityTest` holds both to the same id,
 stylesheet-path and display-name decisions.
 

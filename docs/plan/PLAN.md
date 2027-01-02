@@ -1334,8 +1334,10 @@ cleans up failed startup); `@ThemeRegistration` discovery landed (`api.theme` 1.
 annotation, `api.layer` 1.13 `THEMES`, `ThemeRegistry`); the theme runtime follow-ups landed
 (`api.theme` 1.5 observable `HostTheme.themeProperty` and paired policy defaults, `platform.theme`
 1.4 background token cache/user-folder watcher, immediate registration reapply and validator
-parity); the main/detached/dialog/popup live matrix and embedded host scopes are covered, and
-`platform.design` follows.
+parity); runtime review follow-ups prefetch only the active theme, evict failed token parses,
+refresh open scopes on user-theme edits and coalesce registry reapplies. The
+main/detached/dialog/popup live matrix and embedded host scopes are covered, and `platform.design`
+follows.
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 
