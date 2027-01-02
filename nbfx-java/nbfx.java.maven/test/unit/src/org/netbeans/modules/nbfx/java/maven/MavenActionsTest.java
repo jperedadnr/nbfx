@@ -68,6 +68,32 @@ public class MavenActionsTest {
     @After
     public void askAsTheApplicationDoes() {
         MavenActions.chooser = new MavenRunGoalsDialog();
+        MavenRunGoals.index = org.netbeans.modules.nbfx.java.model.MainClasses::indexed;
+    }
+
+    /** The main classes offered are those the index knows, and the sources are read only where it knows none. */
+    @Test
+    public void theMainClassesOfferedAreThoseOfTheIndex() throws Exception {
+        Path dir = project(null, pomWith("", ""));
+        Path sources = Files.createDirectories(dir.resolve("src/main/java/org/example"));
+        Files.writeString(sources.resolve("Read.java"), "package org.example;\nclass Read {\n    static void main() {\n    }\n}\n");
+        Path root = dir.resolve("src/main/java");
+        List<Path> asked = new ArrayList<>();
+        MavenRunGoals.index = folder -> {
+            asked.add(folder);
+            return List.of("org.example.Known", "org.example.App$Launcher");
+        };
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.App$Launcher",
+                "compile exec:java -Dexec.mainClass=org.example.Known"), MavenRunGoals.candidates(root));
+        assertEquals(List.of(root), asked);
+
+        MavenRunGoals.index = folder -> List.of();
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Read"), MavenRunGoals.candidates(root));
+        MavenRunGoals.index = folder -> {
+            throw new IllegalStateException("no index");
+        };
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Read"), MavenRunGoals.candidates(root));
+        assertEquals("no folder, nothing asked", List.of(), MavenRunGoals.candidates(dir.resolve("none")));
     }
 
     @Test

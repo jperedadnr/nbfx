@@ -27,6 +27,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.Preferences;
@@ -34,6 +35,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.netbeans.modules.nbfx.ide.build.Arguments;
+import org.netbeans.modules.nbfx.java.model.MainClasses;
 import org.openide.util.NbPreferences;
 
 /**
@@ -113,21 +115,49 @@ final class MavenRunGoals {
         return goals == null ? "" : Arguments.format(goals);
     }
 
+    /** The main classes of a source root that the index of the Java sources knows; another one in tests. */
+    static volatile Function<Path, List<String>> index = MainClasses::indexed;
+
     /**
      * What to offer for the project whose sources are in {@code sources}: a line for each class
      * with a {@code main} method there, which runs it with the exec plugin - Maven finds that
-     * plugin by its prefix, in the POM or not. The sources are read as text, without the index
-     * of the Java sources, which this module is not to use: what is in a comment or in a string
-     * is no {@code main}, and what the text cannot tell - a {@code main} that is not the one of
-     * an application - is still offered, in a line the user can change. No more than the first
-     * {@value #MAX_FILES} source files are read, and no more than {@value #MAX_CANDIDATES} lines
-     * offered: in a project larger than that, the user writes theirs.
+     * plugin by its prefix, in the POM or not. The classes are those the index of the Java
+     * sources knows, which costs no reading of them; where it knows none - the sources are being
+     * scanned, or their project is not open - they are {@linkplain #scanned read}. No more than
+     * {@value #MAX_CANDIDATES} lines are offered: in a project with more, the user writes theirs.
      */
     static List<String> candidates(Path sources) {
-        List<String> candidates = new ArrayList<>();
         if (!Files.isDirectory(sources)) {
-            return candidates;
+            return new ArrayList<>();
         }
+        List<String> known;
+        try {
+            known = index.apply(sources);
+        } catch (RuntimeException | LinkageError ex) {
+            LOG.log(Level.FINE, "No index of " + sources, ex);
+            known = List.of();
+        }
+        if (known.isEmpty()) {
+            return scanned(sources);
+        }
+        List<String> candidates = new ArrayList<>();
+        for (String type : known) {
+            if (candidates.size() < MAX_CANDIDATES) {
+                candidates.add("compile exec:java -Dexec.mainClass=" + type);
+            }
+        }
+        candidates.sort(null);
+        return candidates;
+    }
+
+    /**
+     * The lines {@link #candidates} offers, from the sources read as text: what is in a comment
+     * or in a string is no {@code main}, and what the text cannot tell - a {@code main} that is
+     * not the one of an application - is still offered, in a line the user can change. No more
+     * than the first {@value #MAX_FILES} source files are read.
+     */
+    static List<String> scanned(Path sources) {
+        List<String> candidates = new ArrayList<>();
         try (Stream<Path> files = Files.walk(sources)) {
             for (Path file : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".java")).limit(MAX_FILES)::iterator) {
                 String name = file.getFileName().toString();
