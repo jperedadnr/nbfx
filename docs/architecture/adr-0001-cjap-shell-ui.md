@@ -774,8 +774,11 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
   views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
   removed and detached-window scoped-command ownership stays with the existing sink.
-- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
-  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
+- Review fix: layer-registered commands follow the global `ActionContext` unless they override
+  `Command.scopesToActiveDocument()` to return `true`; the old `ScopedLayerCommand` document
+  binding is not retained by default. `Command.scopesToActiveDocument()` opts document-bound
+  commands (editor active-document commands, Find Usages, GoTo/Inspect, close-document) into a
+  `ProxyLookup` that
   puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
   (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
   the global `ActionContext`, so with editor A active and project B selected in the focused Projects
@@ -818,7 +821,7 @@ split/minimize/maximize/drop behavior and tests are preserved.
   static changes fire an internal change event so the observable `Theme` stays in sync. Public
   mode/theme/accent changes and scope mutation are FX-thread-only and fail unknown ids
   deterministically. Scene application preserves token-default ordering and keeps the active accent
-  overlay immediately after the theme sheet, including when no theme sheet is available.
+  overlay immediately after the theme sheet when both are available.
 - Typed tokens are resolved snapshots over all registered component token stylesheets, then the
   theme, then the active accent overlay, with alias following and bounded cycle protection; token
   ids are CSS property names and typed accessors return empty for missing/unparseable values.

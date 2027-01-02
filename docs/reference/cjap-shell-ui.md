@@ -314,7 +314,9 @@ policy-seeded (the user has not explicitly chosen a theme), the manager follows 
 changes under `SYSTEM` and selects the matching default for a mode change. Unknown
 themes/accents, mismatched concrete pairs and invalid alternates fail without mutating state.
 `dispose()` clears the active policy. Embedded shells keep host-owned theming and do not configure
-the application theme manager from product metadata.
+the application theme manager from product metadata. The descriptor's `defaults.theme` names the
+policy id; paired light/dark defaults are supplied by the product's hand-written
+`ThemePolicyProvider`.
 
 ### 5.5 Chrome profile policy
 
@@ -1613,7 +1615,9 @@ a `ProxyLookup` over that document or node), and views remain disabled while the
 required document. The IDE window resolver binds commands whose `scopesToActiveDocument()` is true
 to the window document first plus the global `ActionContext` fallback; focus-driven commands keep
 following the global `ActionContext` (Build/Run still follow the focused Projects selection while
-an editor is open). `DispatchingCommand.forContext` forwards context to both delegates and owns the
+an editor is open). Commands registered through `@ActionRegistration` keep that global default too:
+only a command overriding `scopesToActiveDocument()` to return `true` receives the window-document
+scope. `DispatchingCommand.forContext` forwards context to both delegates and owns the
 contextual children it creates, and region actions rebind against their region lookup. A null
 window scope keeps canonical commands. There is no editor-document-specific `createScoped` provider API: callers
 resolve against their context lookup and dispose non-canonical views they own (for example
