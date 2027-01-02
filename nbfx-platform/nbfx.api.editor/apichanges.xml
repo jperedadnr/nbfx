@@ -26,6 +26,23 @@
         <apidef name="netbeansfx_editor">NetBeansFX Editor API</apidef>
     </apidefs>
     <changes>
+        <change id="document.textedit">
+            <api name="netbeansfx_editor"/>
+            <summary>A document is asked for the edits of lines, of case and of letters that NetBeans has as commands.</summary>
+            <version major="1" minor="21"/>
+            <date day="2" month="1" year="2027"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>TextEdit</code> and <code>EditorDocument.edit(TextEdit)</code>, which
+                does nothing by default: deleting, moving and copying the lines of the
+                selection, starting a line and splitting one, swapping two letters, the case of
+                the selection, and selecting the identifier at the caret. One method for all of
+                them, so that another one is a constant and no new method of the document.
+            </description>
+            <class package="org.netbeans.api.nbfx.editor" name="TextEdit"/>
+            <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>
+        </change>
         <change id="codetemplates.save">
             <api name="netbeansfx_editor"/>
             <summary>The code templates can be changed: those of a language kept, and the key and what is done on expanding set.</summary>

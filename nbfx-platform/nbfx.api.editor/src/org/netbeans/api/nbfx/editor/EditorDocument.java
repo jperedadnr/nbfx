@@ -463,6 +463,18 @@ public interface EditorDocument extends Lookup.Provider {
     }
 
     /**
+     * Does {@code edit} at the caret or on the selection, as one edit to undo: what has no
+     * effect where the caret is - the first line moved up, the letters swapped at the end of a
+     * line - does nothing, as does any but {@link TextEdit#SELECT_IDENTIFIER} in a text that
+     * takes no edits. The default implementation does nothing.
+     *
+     * @param edit what to do
+     * @since 1.21
+     */
+    default void edit(TextEdit edit) {
+    }
+
+    /**
      * Moves the lines of the selection - or the line of the caret - one indentation step to the
      * left (Source ▸ Shift Left), as one edit. The default implementation does nothing.
      *

@@ -24,6 +24,7 @@ import java.util.List;
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
+import org.netbeans.api.nbfx.editor.TextEdit;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.modules.nbfx.platform.editor.codetemplates.CodeTemplateSupport;
 import org.netbeans.modules.nbfx.platform.editor.breadcrumbs.BreadcrumbsBar;
@@ -56,6 +57,8 @@ import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.util.Subscription;
+import javafx.scene.input.KeyCode;
+import jfx.incubator.scene.control.input.KeyBinding;
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.SelectionSegment;
 import jfx.incubator.scene.control.richtext.TextPos;
@@ -172,6 +175,12 @@ public class CodeEditor implements EditorDocument {
         codeArea.setWrapText(false);
         codeArea.setHighlightCurrentParagraph(true);
         WordSelectionSupport.install(codeArea);
+        // The keys NetBeans copies the lines with select by paragraph in a text area, which
+        // takes its keys before a menu has them: they are left to the command.
+        for (KeyCode arrow : List.of(KeyCode.UP, KeyCode.DOWN)) {
+            codeArea.getInputMap().disableKeyBinding(KeyBinding.controlShift(arrow));
+            codeArea.getInputMap().disableKeyBinding(KeyBinding.shiftOption(arrow));
+        }
 
         lineHighlight = new LineHighlightSupport(codeArea);
         lineBands = new LineBandsSupport(codeArea);
@@ -709,17 +718,49 @@ public class CodeEditor implements EditorDocument {
      */
     private int indentationStep() {
         int set = editorSettings == null ? LineEdits.STEP : editorSettings.indentation().get();
-        return LineEdits.stepOf(new java.util.AbstractList<String>() {
+        return LineEdits.stepOf(lines(), Math.max(EditorSettings.MIN_INDENTATION, Math.min(EditorSettings.MAX_INDENTATION, set)));
+    }
+
+    /** The lines of the text, read as they are asked for. */
+    private List<String> lines() {
+        return new java.util.AbstractList<String>() {
             @Override
             public String get(int index) {
-                return buffer.model.getPlainText(index);
+                String line = buffer.model.getPlainText(index);
+                return line == null ? "" : line;
             }
 
             @Override
             public int size() {
                 return buffer.model.size();
             }
-        }, Math.max(EditorSettings.MIN_INDENTATION, Math.min(EditorSettings.MAX_INDENTATION, set)));
+        };
+    }
+
+    @Override
+    public void edit(TextEdit edit) {
+        if (edit == TextEdit.SELECT_IDENTIFIER) {
+            WordSelectionSupport.selectIdentifier(codeArea);
+            return;
+        }
+        SelectionSegment selection = codeArea.getSelection();
+        TextPos caret = codeArea.getCaretPosition();
+        if (!codeArea.isEditable() || (selection == null && caret == null)) {
+            return;
+        }
+        TextPos min = selection == null ? caret : selection.getMin();
+        TextPos max = selection == null ? caret : selection.getMax();
+        TextEdits.Change change = TextEdits.of(edit, lines(),
+                new TextEdits.Pos(min.index(), min.offset()), new TextEdits.Pos(max.index(), max.offset()));
+        if (change == null) {
+            return;
+        }
+        codeArea.replaceText(textPos(change.from()), textPos(change.to()), change.text());
+        codeArea.select(textPos(change.anchor()), textPos(change.caret()));
+    }
+
+    private static TextPos textPos(TextEdits.Pos pos) {
+        return TextPos.ofLeading(pos.line(), pos.column());
     }
 
     @Override

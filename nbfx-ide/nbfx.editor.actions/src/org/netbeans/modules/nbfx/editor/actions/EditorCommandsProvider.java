@@ -24,6 +24,7 @@ import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.editor.EditorContext;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.logging.Logger;
@@ -34,8 +35,8 @@ import org.openide.util.lookup.ServiceProvider;
 
 /**
  * Contributes the built-in editor commands (Save / Save All / Save Project and
- * Undo / Redo / Cut / Copy / Paste / Find / Replace, and the line edits of the Source tool bar, on
- * the active document) to the shared registry, wiring their
+ * Undo / Redo / Cut / Copy / Paste / Find / Replace, the line edits of the Source tool bar and
+ * the {@linkplain TextEditCommand edits of the text} of NetBeans, on the active document) to the shared registry, wiring their
  * enablement to the shared {@link EditorContext}. Also creates the window-scoped variants of the
  * active-document commands for detached editor windows.
  */
@@ -57,7 +58,7 @@ public class EditorCommandsProvider implements CommandsProvider {
             return List.of();
         }
         ObservableValue<EditorDocument> activeDocument = context.activeDocumentProperty();
-        return List.of(
+        List<Command> commands = new ArrayList<>(List.of(
                 new SaveCommand(activeDocument),
                 new SaveAllCommand(context),
                 new SaveProjectCommand(context),
@@ -75,7 +76,9 @@ public class EditorCommandsProvider implements CommandsProvider {
                 new ShiftLineLeftCommand(activeDocument),
                 new ShiftLineRightCommand(activeDocument),
                 new CommentLinesCommand(activeDocument),
-                new UncommentLinesCommand(activeDocument));
+                new UncommentLinesCommand(activeDocument)));
+        commands.addAll(TextEditCommand.all(activeDocument));
+        return commands;
     }
 
 }

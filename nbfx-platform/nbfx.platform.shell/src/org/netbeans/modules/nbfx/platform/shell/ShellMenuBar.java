@@ -19,7 +19,11 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import org.netbeans.api.nbfx.actions.KeyMap;
+import javafx.event.EventHandler;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
+import java.util.Locale;
 import javafx.application.Platform;
 import java.util.WeakHashMap;
 import java.util.ArrayList;
@@ -80,6 +84,9 @@ public final class ShellMenuBar {
         }
     };
 
+    /** Set on the scene of a bar that is the menu bar of the system, for the keys that one leaves. */
+    private final EventHandler<KeyEvent> leftBySystem = this::pressed;
+
     public ShellMenuBar(ShellContext context) {
         this.context = context;
         this.profile = context.profile();
@@ -98,6 +105,35 @@ public final class ShellMenuBar {
 
     private void giveKeys() {
         keyed.forEach((item, command) -> item.setAccelerator(keysOf(command)));
+    }
+
+    /**
+     * Whether the menu bar of macOS takes the keys of {@code event} for its items: it is asked
+     * for those with Command or Control, and for the function, arrow and navigation keys. The
+     * others - Shift+Enter is one - go to the window alone, and no item has them.
+     */
+    static boolean takenBySystemMenuBar(KeyEvent event) {
+        KeyCode code = event.getCode();
+        return event.isShortcutDown() || event.isControlDown() || event.isMetaDown()
+                || code.isFunctionKey() || code.isArrowKey() || code.isNavigationKey();
+    }
+
+    /**
+     * Runs the item whose keys are those of {@code event}, when the menu bar of the system does
+     * not take them and nothing in the window did: what the scene does for a menu bar of its own.
+     */
+    void pressed(KeyEvent event) {
+        if (event.isConsumed() || takenBySystemMenuBar(event)) {
+            return;
+        }
+        for (MenuItem item : List.copyOf(keyed.keySet())) {
+            KeyCombination keys = item.getAccelerator();
+            if (keys != null && keys.match(event) && !item.isDisable()) {
+                item.fire();
+                event.consume();
+                return;
+            }
+        }
     }
 
     /** The built menu bar. */
@@ -144,6 +180,17 @@ public final class ShellMenuBar {
         }
         MenuBar bar = new MenuBar(topLevel.toArray(Menu[]::new));
         bar.setUseSystemMenuBar(profile.useSystemMenuBar());
+        if (profile.useSystemMenuBar()
+                && System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
+            bar.sceneProperty().addListener((obs, was, now) -> {
+                if (was != null) {
+                    was.removeEventHandler(KeyEvent.KEY_PRESSED, leftBySystem);
+                }
+                if (now != null) {
+                    now.addEventHandler(KeyEvent.KEY_PRESSED, leftBySystem);
+                }
+            });
+        }
         return bar;
     }
 

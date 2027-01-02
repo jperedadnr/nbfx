@@ -113,6 +113,7 @@ org.netbeans.api.nbfx.editor.OpenSources
 org.netbeans.api.nbfx.editor.SavedDocument
 org.netbeans.api.nbfx.editor.SourceContext
 org.netbeans.api.nbfx.editor.SourceUtils
+org.netbeans.api.nbfx.editor.TextEdit
 org.netbeans.api.nbfx.editor.TextPosResult
 org.netbeans.api.nbfx.editor.TokenCategory
 org.netbeans.api.nbfx.execution.ExecutionDescriptor

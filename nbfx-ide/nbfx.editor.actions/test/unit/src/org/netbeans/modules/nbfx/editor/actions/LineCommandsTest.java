@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.editor.actions;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
@@ -66,6 +67,10 @@ public class LineCommandsTest {
                     case "canComment" -> comments;
                     case "shiftLeft", "shiftRight", "comment", "uncomment" -> {
                         did.add(method.getName());
+                        yield null;
+                    }
+                    case "edit" -> {
+                        did.add(String.valueOf(arguments[0]));
                         yield null;
                     }
                     case "hashCode" -> System.identityHashCode(proxy);
@@ -127,6 +132,49 @@ public class LineCommandsTest {
             command.run();
         }
         assertEquals(4, probe.did.size());
+    }
+
+    @Test
+    public void theEditsOfTheTextOfNetBeansAreCommandsWithItsKeys() {
+        Probe probe = new Probe();
+        SimpleObjectProperty<EditorDocument> active = new SimpleObjectProperty<>(probe.document);
+        List<Command> commands = TextEditCommand.all(active, false);
+
+        assertEquals(List.of("Select Identifier", "Move Line Up", "Move Line Down", "Duplicate Line Up",
+                "Duplicate Line Down", "Delete Line", "Start New Line", "Split Line", "Transpose Letters",
+                "To Uppercase", "To Lowercase", "Switch Case"),
+                commands.stream().map(Command::getText).toList());
+        assertEquals(12, commands.stream().map(Command::getId).distinct().count());
+
+        // As NetBeans has them. The case is there on keys of two strokes, which the key map
+        // does not have, and Ctrl+L clears the Output here: those are left for the user to set.
+        assertEquals(Arrays.asList(null, "Shift+Alt+Up", "Shift+Alt+Down", "Shift+Shortcut+Up",
+                "Shift+Shortcut+Down", "Shortcut+E", "Shift+Enter", "Shortcut+Enter", "Shortcut+T",
+                null, null, null),
+                commands.stream().map(Command::getAccelerator)
+                        .map(keys -> keys == null ? null : keys.getName()).toList());
+        // On macOS Command+Shift with an arrow selects to an end of the text, and Alt+Shift
+        // moves by word on the other arrows: as NetBeans has them there.
+        List<Command> onMac = TextEditCommand.all(active, true);
+        assertEquals(List.of("Shift+Ctrl+Up", "Shift+Ctrl+Down", "Shift+Alt+Up", "Shift+Alt+Down"),
+                onMac.subList(1, 5).stream().map(command -> command.getAccelerator().getName()).toList());
+
+        for (Command command : commands) {
+            assertFalse(command.getText(), command.disabledProperty().get());
+            command.run();
+        }
+        assertEquals(List.of("SELECT_IDENTIFIER", "MOVE_LINES_UP", "MOVE_LINES_DOWN", "COPY_LINES_UP",
+                "COPY_LINES_DOWN", "DELETE_LINE", "START_NEW_LINE", "SPLIT_LINE", "TRANSPOSE_LETTERS",
+                "TO_UPPER_CASE", "TO_LOWER_CASE", "SWITCH_CASE"), probe.did);
+
+        // A text that takes no edits: its identifier is still selected, and nothing else.
+        probe.did.clear();
+        probe.editable.set(false);
+        for (Command command : commands) {
+            assertEquals(command.getText(), command != commands.get(0), command.disabledProperty().get());
+            command.run();
+        }
+        assertEquals(List.of("SELECT_IDENTIFIER"), probe.did);
     }
 
     @Test

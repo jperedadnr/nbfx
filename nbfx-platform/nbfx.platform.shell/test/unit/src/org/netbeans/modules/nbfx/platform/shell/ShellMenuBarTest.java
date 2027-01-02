@@ -377,6 +377,61 @@ public class ShellMenuBarTest {
         });
     }
 
+    @Test
+    public void keysTheMenuBarOfTheSystemLeavesRunTheirItem() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            FileObject root = configRoot();
+            FileObject folder = createFolder(root, "NbFx/Menus/LeftMenu");
+            try {
+                createRef(folder, "static.ref", "test.static", 10);
+                Keys keys = new Keys();
+                keys.kept.put("test.static", javafx.scene.input.KeyCombination.keyCombination("Shift+Enter"));
+                int[] ran = {0};
+                ShellCommandResolver counting = id -> "test.static".equals(id)
+                        ? new RunnableCommand("test.static", "Static", null, () -> ran[0]++) : null;
+                ShellMenuBar bar = new ShellMenuBar(new ShellContext(new org.openide.util.lookup.ProxyLookup(
+                        Lookups.fixed(keys, counting), Lookup.getDefault())));
+                try {
+                    // Shift+Enter is not asked of the menu bar of macOS: the item is run here.
+                    javafx.scene.input.KeyEvent shiftEnter = pressed(javafx.scene.input.KeyCode.ENTER, true, false);
+                    assertFalse(ShellMenuBar.takenBySystemMenuBar(shiftEnter));
+                    bar.pressed(shiftEnter);
+                    assertEquals(1, ran[0]);
+                    assertTrue(shiftEnter.isConsumed());
+
+                    // Not what something in the window took, and not other keys.
+                    javafx.scene.input.KeyEvent taken = pressed(javafx.scene.input.KeyCode.ENTER, true, false);
+                    taken.consume();
+                    bar.pressed(taken);
+                    bar.pressed(pressed(javafx.scene.input.KeyCode.ENTER, false, false));
+                    assertEquals(1, ran[0]);
+
+                    // Keys the menu bar of the system takes are its own: not run twice.
+                    keys.setAccelerator("test.static",
+                            javafx.scene.input.KeyCombination.keyCombination("Shortcut+Enter"));
+                    javafx.scene.input.KeyEvent shortcutEnter = pressed(javafx.scene.input.KeyCode.ENTER, false, true);
+                    assertTrue(ShellMenuBar.takenBySystemMenuBar(shortcutEnter));
+                    bar.pressed(shortcutEnter);
+                    assertEquals(1, ran[0]);
+                    assertTrue(ShellMenuBar.takenBySystemMenuBar(pressed(javafx.scene.input.KeyCode.UP, true, false)));
+                    assertTrue(ShellMenuBar.takenBySystemMenuBar(pressed(javafx.scene.input.KeyCode.F3, false, false)));
+                } finally {
+                    bar.dispose();
+                }
+            } finally {
+                deleteTree(folder);
+            }
+            return null;
+        });
+    }
+
+    private static javafx.scene.input.KeyEvent pressed(javafx.scene.input.KeyCode code, boolean shift,
+            boolean shortcut) {
+        boolean mac = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
+        return new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", code, shift,
+                shortcut && !mac, false, shortcut && mac);
+    }
+
     private static ShellCommandResolver resolver() {
         return id -> "test.static".equals(id)
                 ? new RunnableCommand("test.static", "Static", null, () -> {

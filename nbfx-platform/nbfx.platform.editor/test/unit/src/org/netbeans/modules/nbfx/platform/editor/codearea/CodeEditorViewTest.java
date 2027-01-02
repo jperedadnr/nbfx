@@ -22,9 +22,11 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import javafx.geometry.HPos;
+import jfx.incubator.scene.control.richtext.TextPos;
 import org.junit.Test;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
+import org.netbeans.api.nbfx.editor.TextEdit;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
@@ -275,6 +277,51 @@ public class CodeEditorViewTest {
             } finally {
                 history.setOptions(history.getOptions().withHighlight(was));
                 clone.dispose();
+                editor.dispose();
+            }
+        });
+    }
+
+    @Test
+    public void theEditsOfTheTextAreDoneAtTheCaretAsOneEditEach() throws Exception {
+        FileObject file = file("Edits.txt");
+        JavaFxTestSupport.onFx(() -> {
+            CodeEditor editor = new CodeEditor(file);
+            try {
+                TextPos inSecond = TextPos.ofLeading(1, 3);
+                editor.codeArea.select(inSecond);
+                editor.edit(TextEdit.COPY_LINES_DOWN);
+                assertEquals("second", editor.codeArea.getPlainText(1));
+                assertEquals("second", editor.codeArea.getPlainText(2));
+                assertEquals(TextPos.ofLeading(2, 3), editor.codeArea.getCaretPosition());
+                assertTrue(editor.codeArea.isUndoable());
+
+                editor.edit(TextEdit.MOVE_LINES_UP);
+                editor.edit(TextEdit.MOVE_LINES_UP);
+                assertEquals("second", editor.codeArea.getPlainText(0));
+                assertEquals("first", editor.codeArea.getPlainText(1));
+                assertEquals(TextPos.ofLeading(0, 3), editor.codeArea.getCaretPosition());
+
+                editor.edit(TextEdit.DELETE_LINE);
+                assertEquals("first", editor.codeArea.getPlainText(0));
+                assertEquals("second", editor.codeArea.getPlainText(1));
+
+                // The identifier at the caret, and its case.
+                editor.codeArea.select(TextPos.ofLeading(0, 2));
+                editor.edit(TextEdit.SELECT_IDENTIFIER);
+                assertEquals("first", editor.getSelectedText());
+                editor.edit(TextEdit.TO_UPPER_CASE);
+                assertEquals("FIRST", editor.codeArea.getPlainText(0));
+                assertEquals("FIRST", editor.getSelectedText());
+
+                // A text that takes no edits is not changed, and its identifier is still selected.
+                editor.codeArea.setEditable(false);
+                editor.edit(TextEdit.DELETE_LINE);
+                assertEquals("FIRST", editor.codeArea.getPlainText(0));
+                editor.codeArea.select(TextPos.ofLeading(1, 1));
+                editor.edit(TextEdit.SELECT_IDENTIFIER);
+                assertEquals("second", editor.getSelectedText());
+            } finally {
                 editor.dispose();
             }
         });
