@@ -71,6 +71,25 @@
             <class package="org.netbeans.api.nbfx.nodes" name="SimpleNodeModel"/>
             <class package="org.netbeans.api.nbfx.nodes" name="SimpleChildrenModel"/>
         </change>
+        <change id="nodes.explorer-model-followups">
+            <api name="netbeansfx_nodes"/>
+            <summary>Explorer metadata change listeners, lazy ChildFactory consumer and child-id validation.</summary>
+            <version major="1" minor="2"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>NodeModel.addChangeListener</code>/<code>removeChangeListener</code> for
+                display-name and icon changes, mutable metadata setters on <code>SimpleNodeModel</code>,
+                the lazy <code>SimpleNodeModel.withFactory</code> consumer of <code>ChildFactory</code>,
+                and duplicate-id rejection in <code>SimpleChildrenModel</code>. <code>ChildrenModel</code>
+                documents the non-blocking snapshot and cross-thread listener contract.
+            </description>
+            <class package="org.netbeans.api.nbfx.nodes" name="NodeModel"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="ChildrenModel"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="SimpleNodeModel"/>
+            <class package="org.netbeans.api.nbfx.nodes" name="SimpleChildrenModel"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

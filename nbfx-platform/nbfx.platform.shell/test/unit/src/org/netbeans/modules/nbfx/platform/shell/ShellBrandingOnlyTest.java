@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import javafx.scene.Node;
+import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import org.junit.After;
@@ -65,6 +66,7 @@ public class ShellBrandingOnlyTest {
                 assertEquals("Brand Title", application.getStage().getTitle());
                 assertEquals(640, application.getStage().getMinWidth(), 0);
                 assertEquals(480, application.getStage().getMinHeight(), 0);
+                assertEquals("Open a note", placeholderText(application));
                 assertTrue(application.getRoot().getStyleClass().contains("brand-root"));
                 assertTrue(application.getStage().getScene().getStylesheets().stream()
                         .anyMatch(stylesheet -> stylesheet.endsWith(
@@ -85,6 +87,16 @@ public class ShellBrandingOnlyTest {
                 }
             }
         });
+    }
+
+    private static String placeholderText(ShellApplication application) {
+        return application.getMainPane().getChildrenUnmodifiable().stream()
+                .filter(Label.class::isInstance)
+                .map(Label.class::cast)
+                .filter(label -> label.getStyleClass().contains("nbfx-editor-placeholder"))
+                .map(Label::getText)
+                .findFirst()
+                .orElseThrow();
     }
 
     private static final class Application extends ShellApplication {

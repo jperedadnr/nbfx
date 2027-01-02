@@ -29,15 +29,20 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
+import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Control;
+import javafx.scene.control.IndexedCell;
 import javafx.scene.control.Labeled;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -53,6 +58,10 @@ import javafx.scene.control.TreeTableColumn;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.control.TreeView;
 import javafx.scene.image.Image;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import org.netbeans.api.nbfx.icons.ThemedImageView;
 import org.netbeans.api.nbfx.nodes.ChildrenModel;
 import org.netbeans.api.nbfx.nodes.ExplorerContext;
@@ -74,7 +83,13 @@ final class DefaultNodeView implements NodeView {
     private static final Logger LOG = Logger.getLogger(DefaultNodeView.class.getName());
     private static final int ICON_SIZE = 16;
     private static final Map<String, Image> IMAGES = new ConcurrentHashMap<>();
-    private static final Map<String, Image> MISSING = new ConcurrentHashMap<>();
+    private static final Map<IconKey, IconPair> ICONS = new ConcurrentHashMap<>();
+
+    private record IconKey(ResourceRef icon, Lookup modules) {
+    }
+
+    private record IconPair(Image light, Image dark) {
+    }
 
     private final Kind kind;
     private final Control control;
@@ -86,12 +101,18 @@ final class DefaultNodeView implements NodeView {
     private final Map<TreeItem<NodeModel>, TreeListener> treeListeners = new IdentityHashMap<>();
     private final Set<TreeItem<NodeModel>> loadedItems =
             Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<NodeModel, Runnable> nodeListeners = new IdentityHashMap<>();
+    private final ReadOnlyObjectWrapper<ExplorerContext> selection =
+            new ReadOnlyObjectWrapper<>(this, "selection", ExplorerContext.empty());
+    private final AtomicBoolean refreshPending = new AtomicBoolean();
+    private final Map<Object, Runnable> pendingFx = new IdentityHashMap<>();
+    private boolean fxScheduled;
     private NodeModel root;
     private ChildrenModel flatModel;
     private Runnable flatListener;
     private NodeContextMenuBuilder contextMenuBuilder;
-    private ExplorerContext selection = ExplorerContext.empty();
-    private boolean disposed;
+    private Consumer<NodeModel> activationHandler;
+    private volatile boolean disposed;
 
     DefaultNodeView(Kind kind) {
         fxThread();
@@ -170,7 +191,34 @@ final class DefaultNodeView implements NodeView {
         this.control = controlValue;
         control.getStyleClass().addAll("nbfx-node-view",
                 "nbfx-node-view-" + kind.name().toLowerCase(Locale.ROOT));
-        control.setAccessibleText(message("NodeView.accessibleText"));
+        switch (kind) {
+            case TREE, TREE_TABLE -> {
+                control.setAccessibleRole(AccessibleRole.TREE_VIEW);
+                control.setAccessibleText(message("NodeView.accessibleText.tree"));
+            }
+            case LIST -> {
+                control.setAccessibleRole(AccessibleRole.LIST_VIEW);
+                control.setAccessibleText(message("NodeView.accessibleText.list"));
+            }
+            case TABLE -> {
+                control.setAccessibleRole(AccessibleRole.TABLE_VIEW);
+                control.setAccessibleText(message("NodeView.accessibleText.table"));
+            }
+            default -> throw new IllegalStateException("Unknown NodeView kind: " + kind);
+        }
+        control.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ENTER && activationHandler != null
+                    && activateSelection()) {
+                event.consume();
+            }
+        });
+        control.addEventHandler(MouseEvent.MOUSE_CLICKED, event -> {
+            if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2
+                    && activationHandler != null && isActivationTarget(event.getTarget())
+                    && activateSelection()) {
+                event.consume();
+            }
+        });
     }
 
     @Override
@@ -190,7 +238,11 @@ final class DefaultNodeView implements NodeView {
             treeTable.setRoot(root == null ? null : createTreeItem(root));
         } else {
             flatModel = root == null ? null : root.children();
-            flatListener = flatModel == null ? null : () -> runOnFx(this::refreshFlat);
+            flatListener = flatModel == null ? null : () -> {
+                if (!disposed) {
+                    scheduleOnFx(this, this::refreshFlat);
+                }
+            };
             if (flatModel != null) {
                 flatModel.addChangeListener(flatListener);
             }
@@ -202,7 +254,19 @@ final class DefaultNodeView implements NodeView {
     @Override
     public ExplorerContext selection() {
         fxThread();
-        return selection;
+        return selection.get();
+    }
+
+    @Override
+    public ReadOnlyObjectProperty<ExplorerContext> selectionProperty() {
+        return selection.getReadOnlyProperty();
+    }
+
+    @Override
+    public void setActivationHandler(Consumer<NodeModel> handler) {
+        fxThread();
+        ensureOpen();
+        activationHandler = handler;
     }
 
     @Override
@@ -227,13 +291,27 @@ final class DefaultNodeView implements NodeView {
         }
         disposed = true;
         unbind();
+        if (tree != null) {
+            tree.setRoot(null);
+        } else if (treeTable != null) {
+            treeTable.setRoot(null);
+        } else if (list != null) {
+            list.getItems().clear();
+        } else if (table != null) {
+            table.getItems().clear();
+        }
         if (contextMenuBuilder != null) {
             control.setContextMenu(null);
             contextMenuBuilder = null;
         }
+        activationHandler = null;
         contextMenu.getItems().clear();
         contextMenu.setOnShowing(null);
-        selection = ExplorerContext.empty();
+        synchronized (pendingFx) {
+            pendingFx.clear();
+            fxScheduled = false;
+        }
+        selection.set(ExplorerContext.empty());
     }
 
     /** Package-visible context menu for tests. */
@@ -249,7 +327,7 @@ final class DefaultNodeView implements NodeView {
         }
         List<MenuItem> items;
         try {
-            items = contextMenuBuilder.itemsFor(selection);
+            items = contextMenuBuilder.itemsFor(selection.get());
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Node context-menu builder failed", ex);
             return;
@@ -270,6 +348,11 @@ final class DefaultNodeView implements NodeView {
         }
         Set<String> selected = selectedIds();
         List<NodeModel> items = flatModel == null ? List.of() : flatModel.children();
+        clearNodeListeners();
+        registerNode(root);
+        for (NodeModel item : items) {
+            registerNode(item);
+        }
         if (list != null) {
             list.getItems().setAll(items);
         } else if (table != null) {
@@ -282,12 +365,16 @@ final class DefaultNodeView implements NodeView {
     private TreeItem<NodeModel> createTreeItem(NodeModel node) {
         TreeItem<NodeModel> item = new TreeItem<>(node);
         ChildrenModel model = node.children();
-        TreeListener entry = new TreeListener(model, () ->
-                runOnFx(() -> treeChildrenChanged(item, node)));
+        registerNode(node);
+        TreeListener entry = new TreeListener(model, () -> {
+            if (!disposed) {
+                scheduleOnFx(item, () -> treeChildrenChanged(item, node));
+            }
+        });
         model.addChangeListener(entry.listener);
         treeListeners.put(item, entry);
         item.expandedProperty().addListener((observable, wasExpanded, expanded) -> {
-            if (expanded) {
+            if (expanded && !disposed) {
                 ensureTreeChildren(item, node);
             }
         });
@@ -298,7 +385,7 @@ final class DefaultNodeView implements NodeView {
     }
 
     private void ensureTreeChildren(TreeItem<NodeModel> item, NodeModel node) {
-        if (loadedItems.contains(item)) {
+        if (disposed || loadedItems.contains(item)) {
             return;
         }
         item.getChildren().clear();
@@ -309,7 +396,7 @@ final class DefaultNodeView implements NodeView {
     }
 
     private void treeChildrenChanged(TreeItem<NodeModel> item, NodeModel node) {
-        if (!treeListeners.containsKey(item)) {
+        if (disposed || !treeListeners.containsKey(item)) {
             return;
         }
         List<NodeModel> children = node.children().children();
@@ -366,12 +453,69 @@ final class DefaultNodeView implements NodeView {
 
     private void removeListenersRecursively(TreeItem<NodeModel> item) {
         loadedItems.remove(item);
+        unregisterNode(item.getValue());
         TreeListener entry = treeListeners.remove(item);
         if (entry != null) {
             entry.model.removeChangeListener(entry.listener);
         }
         for (TreeItem<NodeModel> child : item.getChildren()) {
             removeListenersRecursively(child);
+        }
+    }
+
+    private void registerNode(NodeModel node) {
+        if (node == null || nodeListeners.containsKey(node)) {
+            return;
+        }
+        Runnable listener = this::scheduleCellRefresh;
+        node.addChangeListener(listener);
+        nodeListeners.put(node, listener);
+    }
+
+    private void unregisterNode(NodeModel node) {
+        if (node == null) {
+            return;
+        }
+        Runnable listener = nodeListeners.remove(node);
+        if (listener != null) {
+            node.removeChangeListener(listener);
+        }
+    }
+
+    private void clearNodeListeners() {
+        for (Map.Entry<NodeModel, Runnable> entry : new ArrayList<>(nodeListeners.entrySet())) {
+            entry.getKey().removeChangeListener(entry.getValue());
+        }
+        nodeListeners.clear();
+    }
+
+    private void scheduleCellRefresh() {
+        if (disposed) {
+            return;
+        }
+        if (Platform.isFxApplicationThread()) {
+            refreshControl();
+            return;
+        }
+        if (refreshPending.compareAndSet(false, true)) {
+            Platform.runLater(() -> {
+                refreshPending.set(false);
+                if (!disposed) {
+                    refreshControl();
+                }
+            });
+        }
+    }
+
+    private void refreshControl() {
+        if (tree != null) {
+            tree.refresh();
+        } else if (treeTable != null) {
+            treeTable.refresh();
+        } else if (list != null) {
+            list.refresh();
+        } else if (table != null) {
+            table.refresh();
         }
     }
 
@@ -386,6 +530,7 @@ final class DefaultNodeView implements NodeView {
         }
         treeListeners.clear();
         loadedItems.clear();
+        clearNodeListeners();
         root = null;
     }
 
@@ -467,7 +612,16 @@ final class DefaultNodeView implements NodeView {
         if (disposed) {
             return;
         }
-        List<NodeModel> selected = selectedNodes();
+        List<NodeModel> rawSelected = selectedNodes();
+        List<NodeModel> selected = new ArrayList<>(rawSelected.size());
+        Set<String> selectedIds = new LinkedHashSet<>();
+        for (NodeModel node : rawSelected) {
+            if (node != null && selectedIds.add(node.id())) {
+                selected.add(node);
+            } else if (node != null) {
+                LOG.warning("NodeView ignored duplicate selected node id " + node.id());
+            }
+        }
         NodeModel focus = control.isFocused() ? focusedNode() : null;
         if (focus == null && control.isFocused() && !selected.isEmpty()) {
             focus = selected.get(0);
@@ -488,10 +642,50 @@ final class DefaultNodeView implements NodeView {
                 lookups.add(lookup);
             }
         }
+        ExplorerContext previous = selection.get();
+        if (previous.selected().equals(selected)
+                && Objects.equals(previous.focusOwner(), focus)) {
+            return;
+        }
         Lookup merged = lookups.isEmpty() ? Lookup.EMPTY
                 : lookups.size() == 1 ? lookups.get(0)
                 : new ProxyLookup(lookups.toArray(Lookup[]::new));
-        selection = new ExplorerContext(selected, merged, focus);
+        selection.set(new ExplorerContext(selected, merged, focus));
+    }
+
+    private boolean activateSelection() {
+        if (disposed || activationHandler == null) {
+            return false;
+        }
+        ExplorerContext current = selection.get();
+        NodeModel target = current.focusOwner();
+        if (target == null && !current.selected().isEmpty()) {
+            target = current.selected().get(0);
+        }
+        if (target == null) {
+            return false;
+        }
+        activationHandler.accept(target);
+        return true;
+    }
+
+    /**
+     * Whether {@code target} is a non-empty cell body; clicks on headers, scroll bars, empty
+     * space or a tree disclosure arrow do not activate the selected node.
+     */
+    static boolean isActivationTarget(Object target) {
+        if (!(target instanceof Node node)) {
+            return false;
+        }
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (current.getStyleClass().contains("tree-disclosure-node")) {
+                return false;
+            }
+            if (current instanceof IndexedCell<?> cell) {
+                return cell.getItem() != null;
+            }
+        }
+        return false;
     }
 
     private NodeModel focusedNode() {
@@ -531,46 +725,52 @@ final class DefaultNodeView implements NodeView {
             return null;
         }
         ResourceRef icon = node.icon();
-        URL light = ModuleResources.resolve(icon, moduleLookup);
-        if (light == null) {
-            logMissing(ModuleResources.describe(icon));
+        IconKey key = new IconKey(icon, moduleLookup);
+        IconPair pair = ICONS.get(key);
+        if (pair == null) {
+            pair = resolveIcon(icon, moduleLookup);
+            ICONS.put(key, pair);
+        }
+        if (pair.light() == null) {
             return null;
         }
-        Image lightImage = image(light.toExternalForm());
-        if (lightImage == null) {
-            return null;
-        }
-        String darkPath = ThemedImageView.darkName(icon.path());
-        ResourceRef darkRef = ResourceRef.of(icon.module(), darkPath);
-        URL dark = ModuleResources.resolve(darkRef, moduleLookup);
-        Image darkImage = dark == null ? null : image(dark.toExternalForm());
-        if (dark != null && darkImage == null) {
-            logMissing(ModuleResources.describe(darkRef));
-        }
-        ThemedImageView view = new ThemedImageView(lightImage, darkImage);
+        ThemedImageView view = new ThemedImageView(pair.light(), pair.dark());
         view.setFitWidth(ICON_SIZE);
         view.setFitHeight(ICON_SIZE);
         view.setPreserveRatio(true);
         return view;
     }
 
-    private static Image image(String url) {
-        synchronized (MISSING) {
-            if (MISSING.containsKey(url)) {
-                return null;
-            }
+    private static IconPair resolveIcon(ResourceRef icon, Lookup moduleLookup) {
+        URL light = ModuleResources.resolve(icon, moduleLookup);
+        if (light == null) {
+            logMissing(ModuleResources.describe(icon));
+            return new IconPair(null, null);
         }
+        Image lightImage = image(light.toExternalForm(), ModuleResources.describe(icon));
+        if (lightImage == null) {
+            return new IconPair(null, null);
+        }
+        String darkPath = ThemedImageView.darkName(icon.path());
+        ResourceRef darkRef = ResourceRef.of(icon.module(), darkPath);
+        URL dark = ModuleResources.resolve(darkRef, moduleLookup);
+        Image darkImage = dark == null ? null
+                : image(dark.toExternalForm(), ModuleResources.describe(darkRef));
+        return new IconPair(lightImage, darkImage);
+    }
+
+    private static Image image(String url, String description) {
         Image cached = IMAGES.get(url);
         if (cached != null) {
-            return cached;
+            return cached.isError() ? null : cached;
         }
         try {
             Image loaded = new Image(url);
+            IMAGES.put(url, loaded);
             if (loaded.isError()) {
-                MISSING.put(url, loaded);
+                logMissing(description);
                 return null;
             }
-            IMAGES.put(url, loaded);
             return loaded;
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Cannot load node icon " + url, ex);
@@ -584,11 +784,44 @@ final class DefaultNodeView implements NodeView {
         }
     }
 
-    private static void runOnFx(Runnable task) {
+    private void scheduleOnFx(Object key, Runnable task) {
+        if (disposed) {
+            return;
+        }
         if (Platform.isFxApplicationThread()) {
             task.run();
-        } else {
-            Platform.runLater(task);
+            return;
+        }
+        boolean schedule = false;
+        synchronized (pendingFx) {
+            if (disposed) {
+                return;
+            }
+            pendingFx.put(key, task);
+            if (!fxScheduled) {
+                fxScheduled = true;
+                schedule = true;
+            }
+        }
+        if (schedule) {
+            Platform.runLater(() -> {
+                List<Runnable> tasks;
+                synchronized (pendingFx) {
+                    tasks = new ArrayList<>(pendingFx.values());
+                    pendingFx.clear();
+                    fxScheduled = false;
+                }
+                for (Runnable pending : tasks) {
+                    if (disposed) {
+                        return;
+                    }
+                    try {
+                        pending.run();
+                    } catch (RuntimeException ex) {
+                        LOG.log(Level.WARNING, "NodeView refresh failed", ex);
+                    }
+                }
+            });
         }
     }
 

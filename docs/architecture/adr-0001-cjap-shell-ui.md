@@ -774,8 +774,11 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
   views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
   removed and detached-window scoped-command ownership stays with the existing sink.
-- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
-  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
+- Review fix: layer-registered commands follow the global `ActionContext` unless they override
+  `Command.scopesToActiveDocument()` to return `true`; the old `ScopedLayerCommand` document
+  binding is not retained by default. `Command.scopesToActiveDocument()` opts document-bound
+  commands (editor active-document commands, Find Usages, GoTo/Inspect, close-document) into a
+  `ProxyLookup` that
   puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
   (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
   the global `ActionContext`, so with editor A active and project B selected in the focused Projects
@@ -807,17 +810,18 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - `api.theme` is the public contract owner; the old public package in `platform.theme` moves there
   without split packages, and `platform.theme` keeps only its implementation package plus the
   legacy `NbfxTheme` engine facade (internalized in C6-3; no public package is exported by
-  `platform.theme` since 1.2). The API module is toolkit-facing T2-FX, depends at runtime only on
-  `api.resources` and JavaFX, and owns no engine state, CSS parsing or file I/O. Its build-time
-  `@ThemeTokenRegistration` processor lives with the annotation in `api.theme` (with build-scope
-  `api.layer`/`org.openide.filesystems`/`org.openide.util` dependencies), so consumers depending
-  only on `api.theme` generate their `NbFx/ThemeTokens` layer entries.
+  `platform.theme` since 1.2). The API module is toolkit-facing T2-FX, depends on `api.resources`
+  and JavaFX plus `api.layer`/`org.openide.filesystems`/`org.openide.util` for its build-time
+  annotation processors, and owns no engine state, CSS parsing or file I/O. Its
+  `@ThemeTokenRegistration` and `@ThemeRegistration` processors live with their annotations in
+  `api.theme`, so consumers depending only on `api.theme` generate their `NbFx/ThemeTokens` and
+  `NbFx/Themes` layer entries.
 - One stateful engine remains: `DefaultThemeManager` wraps the existing theme engine's preferences,
   bundled/user theme discovery, OS color-scheme following and window/scene application; legacy
   static changes fire an internal change event so the observable `Theme` stays in sync. Public
   mode/theme/accent changes and scope mutation are FX-thread-only and fail unknown ids
   deterministically. Scene application preserves token-default ordering and keeps the active accent
-  overlay immediately after the theme sheet, including when no theme sheet is available.
+  overlay immediately after the theme sheet when both are available.
 - Typed tokens are resolved snapshots over all registered component token stylesheets, then the
   theme, then the active accent overlay, with alias following and bounded cycle protection; token
   ids are CSS property names and typed accessors return empty for missing/unparseable values.
@@ -872,6 +876,15 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
   `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
   slices, and the reference no longer claims About icons are applied today.
+- Follow-up fixes: embedded shells apply `ShellBranding.emptyEditorText()` from their supplied
+  lookup to the main pane placeholder (and `ContentManagerService` applies the default lookup
+  branding for its standalone main pane); `platform.product` is autoload-only build tooling so
+  SnakeYAML is not loaded in
+  the runtime shell; the provider generator requires its package to be in the product module
+  code-name namespace; `emptyEditorText` is selected from the shell context lookup and applied to
+  the main editor placeholder; `ProductIdentity`/`ResourceRef`/`WindowOptions` document module
+  ownership; invalid variant family ids report `$.family.id`; and the sample descriptor is loaded
+  and validated by a test.
 
 ### 34. Review resolution: embedded shell mode
 
@@ -908,7 +921,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
   host stage as closable/hideable; a failed frame setup clears its fields before rollback so frame
   and region host are closed once. `ShellEmbedding.close()` documentation states that open content
   is discarded without confirmation and `context()` returns null afterwards; without a product the
-  embedded path does not consult `ShellBranding` identity hooks.
+  embedded path does not consult `ShellBranding` identity hooks beyond the behavioral
+  `emptyEditorText()` applied from its lookup.
 - UX review fixes: component stylesheet precedes host sheets so host themes win; product stylesheet
   resolution is cached and missing resources warn/skip; `ShellEmbedding` exposes the stylesheet list
   for hosts that want explicit ordering; close clears static listener/runtime/platform state and
@@ -928,10 +942,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   managers); `platform.content.DefaultContentManager` overrides it. `SourceRouter` in
   `platform.content` discovers `SourceHandler` services from the global lookup, orders them by
   priority then implementation class, filters by source kind and `canHandle`, and stops at the
-  first matching handler. The handler must return a non-empty, non-null list; null/empty results
-  and thrown `ContentCreationException`s fail deterministically without fallback. The manager opens
-  every returned content in order; no matching handler throws `ContentCreationException` naming the
-  source kind.
+  first matching handler. The handler must return a non-empty, non-null list; null/empty results,
+  throwing `priority()`/`sourceKinds()` and a null `sourceKinds()` set fail deterministically
+  without fallback. The manager opens every returned content in order, activates the first result
+  even if another content was active, and on a duplicate id reuses the open instance while
+  disposing the newly created candidate; a cleanup failure is logged without failing the opened
+  content; no matching handler throws `ContentCreationException` naming the source kind.
 - Review fixes: avoid type-specific file dependencies in the base API; make handler ordering
   deterministic by priority then implementation class; validate returned lists/nulls/duplicate ids
   so a bad handler cannot partially open content; wrap runtime handler failures in
@@ -972,6 +988,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   immutability, single notification per change, listener removal/null rejection and failing-listener
   isolation, functional child-factory tree traversal and `ExplorerContext`
   copying/null/duplicate-id validation/emptiness.
+- Follow-up fixes: `NodeModel` exposes metadata change listeners, `SimpleNodeModel` supports mutable
+  display name/icon and the lazy `withFactory` consumer of `ChildFactory`; `ChildrenModel` documents
+  non-blocking snapshots and cross-thread listeners; `SimpleChildrenModel` rejects duplicate ids and
+  copies input defensively.
 
 ### 37. Review resolution: default NodeView renderer
 
@@ -1001,6 +1021,17 @@ split/minimize/maximize/drop behavior and tests are preserved.
   list/table selection preservation, context-menu population/failure, module icon resolution/dark
   fallback, and FX-thread enforcement. Custom cells, badges, DnD, inline rename,
   grouping/filter/sort and the layer-backed context-menu migration remain T5 follow-up.
+- Follow-up fixes: `NodeView.selectionProperty()` and `setActivationHandler` expose observable
+  selection and Enter/double-click activation; `dispose()` clears roots/items and guards late
+  expansion or metadata callbacks; node metadata refreshes are coalesced off FX, resolved icons are
+  cached including missing dark variants, and controls carry kind-specific accessible roles/names.
+- Activation follow-up: double-click activates only on a non-empty cell body (not headers, scroll
+  bars, empty space or the tree disclosure arrow), Enter is consumed only when a node is activated,
+  and the selection property compares selected nodes/focus owner before publishing so merged
+  lookup identity does not trigger spurious changes. Non-FX child/structural notifications coalesce
+  per item; `SimpleNodeModel.withFactory` calls the factory under a dedicated lock and documents
+  that visible-child expandability checks may realize child factories; new `api.nodes` 1.2 members
+  declare `@since 1.2`.
 
 ### 38. Review resolution: embedded host theme scopes
 
@@ -1192,6 +1223,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   registered-theme recovery, and validator parity. Reference, implementation plan, PLAN rows,
   `api.theme`/`platform.theme` `apichanges.xml` and figures are updated; `platform.theme` is 1.4
   as the internal runtime and API snapshot top-level types are unchanged.
+- Runtime review follow-ups: only the active theme is prefetched by the manager (`themes()` lists
+  without parsing every theme); `Theme.tokens()` documents that its first cold-cache access may
+  wait for the background parse while later accesses are cached; failed parse futures are evicted
+  so the next access retries; live scopes subscribe weakly to token invalidation and reapply the
+  current theme when a user theme file changes; and off-FX `ThemeRegistry` invalidation coalesces
+  burst reapply requests into one FX-thread reapply.
 
 
 ## Consequences

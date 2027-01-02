@@ -44,7 +44,7 @@ and focus/window commands. The remaining plan phases are:
 | T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
-| T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations, `api.views` 1.14 `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
+| T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.2 metadata listeners + mutable simple nodes/lazy child factory, `api.views` 1.15 observable selection/activation `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | partial (`api.theme` 1.5 module/contracts including observable `HostTheme` scopes and paired policy defaults, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, live embedded root/window/dialog/popup scopes, background token cache + user-theme invalidation, immediate `@ThemeRegistration` recovery, legacy theme call-site migration and product theme-policy wiring landed; `NbfxTheme` internal behind the manager) | `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
@@ -366,8 +366,8 @@ into validated `Product` values with source/key-path diagnostics, generates a no
 for build tooling. Its follow-up moved runtime `ProductComposition` into `platform.shell` (removing
 the shell's SnakeYAML dependency), resolves `ResourceRef`s through the owning module's class loader,
 requires `ProductIdentity.id` to be a module code-name base, wires `ant product-validate|generate`
-to an annotated sample descriptor, and documents the descriptor fields still reserved for later
-slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
+to a tested autoload-only sample descriptor module, validates generated provider package namespaces,
+and documents the descriptor fields still reserved for later slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
 title, minimum size, empty-editor text and disposal hooks. The shell publishes `Product` in
 `ShellContext` before frame creation.
 
@@ -754,8 +754,10 @@ through scopes, with hide/dispose cleanup) and optional paired light/dark `Theme
 (selected by effective scheme and followed on live OS changes until the user chooses a theme),
 `platform.theme` 1.4 background `CompletableFuture` token caching with user-theme `WatchService`
 invalidation, and tests for live scopes, token cache refresh, background loading, paired defaults
-and validator parity. The main/detached/dialog/popup live matrix is covered; remaining CJAP-3 work
-is `platform.design`.
+and validator parity. Runtime review follow-ups limit prefetching to the active theme, document
+cold-cache waits, evict failed parses, refresh open scopes on user-theme edits and coalesce registry
+reapplies. The main/detached/dialog/popup live matrix is covered; remaining CJAP-3 work is
+`platform.design`.
 
 #### T6.2 — Default design system
 

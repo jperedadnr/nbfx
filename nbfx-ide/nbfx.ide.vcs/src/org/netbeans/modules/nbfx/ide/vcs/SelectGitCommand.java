@@ -32,6 +32,7 @@ final class SelectGitCommand extends AbstractCommand {
     SelectGitCommand() {
         super(IdeActionIds.SELECT_GIT,
                 NbBundle.getMessage(SelectGitCommand.class, "CTL_SelectGitCommand"), null, false);
+        setCategory(NbBundle.getMessage(SelectGitCommand.class, "Git.menu"));
     }
 
     @Override

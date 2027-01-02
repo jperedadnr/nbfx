@@ -65,6 +65,7 @@ public final class DefaultThemeManager implements ThemeManager {
 
     public DefaultThemeManager() {
         ThemeEvents.addListener(this::refreshFromEvent);
+        DefaultThemeTokens.addInvalidationListener(this::refreshFromEvent);
         refresh();
     }
 
@@ -90,6 +91,7 @@ public final class DefaultThemeManager implements ThemeManager {
             return;
         }
         lastKey = key;
+        DefaultThemeTokens.prefetch(id, accent, mode == ThemeMode.DARK);
         active.set(new DefaultTheme(id, NbfxTheme.displayName(id), mode, accent));
     }
 

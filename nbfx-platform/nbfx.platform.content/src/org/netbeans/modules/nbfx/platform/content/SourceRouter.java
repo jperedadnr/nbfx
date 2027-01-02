@@ -22,7 +22,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -42,10 +44,6 @@ import org.openide.util.Lookup;
  * wrapped in a {@link ContentCreationException} naming the handler and source kind.
  */
 public final class SourceRouter {
-
-    private static final Comparator<SourceHandler> ORDER = Comparator
-            .comparingInt(SourceHandler::priority).reversed()
-            .thenComparing(handler -> handler.getClass().getName());
 
     private SourceRouter() {
     }
@@ -79,7 +77,7 @@ public final class SourceRouter {
     /** Opens {@code source} through the discovered handlers. */
     public static Optional<ResolvedSource> open(ContentSource source)
             throws ContentCreationException {
-        return open(source, discover());
+        return open(source, Lookup.getDefault().lookupAll(SourceHandler.class));
     }
 
     /**
@@ -91,14 +89,18 @@ public final class SourceRouter {
             Collection<? extends SourceHandler> handlers) throws ContentCreationException {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(handlers, "handlers");
-        for (SourceHandler handler : sort(handlers)) {
+        for (SourceHandler handler : sortForSource(handlers, source)) {
             Set<TransferKind> kinds;
             try {
                 kinds = handler.sourceKinds();
             } catch (RuntimeException ex) {
                 throw failure(handler, source, "declaring source kinds", ex);
             }
-            if (kinds == null || !kinds.contains(source.kind())) {
+            if (kinds == null) {
+                throw failure(handler, source, "declaring source kinds",
+                        new NullPointerException("sourceKinds() returned null"));
+            }
+            if (!kinds.contains(source.kind())) {
                 continue;
             }
             boolean accepted;
@@ -155,21 +157,67 @@ public final class SourceRouter {
 
     private static ContentCreationException failure(SourceHandler handler,
             ContentSource source, String action, RuntimeException cause) {
-        String detail = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+        String detail = detail(cause);
         return new ContentCreationException("Source handler "
                 + handler.getClass().getName() + " failed while " + action + " for "
                 + source.kind().value() + ": " + detail, cause);
     }
 
+    @FunctionalInterface
+    private interface PriorityFailure {
+        RuntimeException report(SourceHandler handler, RuntimeException failure)
+                throws ContentCreationException;
+    }
+
+    /** Deterministic handler ordering with priority failures reported against the source. */
+    private static List<SourceHandler> sortForSource(
+            Collection<? extends SourceHandler> handlers, ContentSource source)
+            throws ContentCreationException {
+        return sorted(handlers, (handler, failure) -> {
+            throw failure(handler, source, "declaring priority", failure);
+        });
+    }
+
     /** Package-visible deterministic ordering used by discovery and explicit routing. */
     static List<SourceHandler> sort(Collection<? extends SourceHandler> handlers) {
-        List<SourceHandler> sorted = new ArrayList<>();
-        for (SourceHandler handler : handlers) {
-            if (handler != null) {
-                sorted.add(handler);
+        try {
+            return sorted(handlers, (handler, failure) -> new IllegalStateException(
+                    "Source handler " + handler.getClass().getName()
+                    + " failed while declaring priority: " + detail(failure), failure));
+        } catch (ContentCreationException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static List<SourceHandler> sorted(Collection<? extends SourceHandler> handlers,
+            PriorityFailure report) throws ContentCreationException {
+        List<SourceHandler> unique = distinct(handlers);
+        Map<SourceHandler, Integer> priorities = new IdentityHashMap<>();
+        for (SourceHandler handler : unique) {
+            try {
+                priorities.put(handler, handler.priority());
+            } catch (RuntimeException ex) {
+                throw report.report(handler, ex);
             }
         }
-        sorted.sort(ORDER);
-        return List.copyOf(sorted);
+        unique.sort(Comparator
+                .comparingInt((SourceHandler handler) -> priorities.get(handler)).reversed()
+                .thenComparing(handler -> handler.getClass().getName()));
+        return List.copyOf(unique);
+    }
+
+    private static String detail(RuntimeException failure) {
+        return failure.getMessage() == null ? failure.toString() : failure.getMessage();
+    }
+
+    private static List<SourceHandler> distinct(Collection<? extends SourceHandler> handlers) {
+        List<SourceHandler> unique = new ArrayList<>();
+        Set<SourceHandler> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        for (SourceHandler handler : handlers) {
+            if (handler != null && seen.add(handler)) {
+                unique.add(handler);
+            }
+        }
+        return unique;
     }
 }

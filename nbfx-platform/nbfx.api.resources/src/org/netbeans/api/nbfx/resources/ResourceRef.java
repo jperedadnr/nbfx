@@ -22,9 +22,12 @@ import java.util.Objects;
 
 /**
  * A module-relative resource reference. The path has no leading slash; resolution uses the owning
- * module classloader at the rendering boundary.
+ * module's class loader at the rendering boundary. The module must be an installed, enabled
+ * NetBeans module identified by its code-name base (for product metadata, the
+ * {@code ProductIdentity.id()} value); missing or disabled modules are logged and the resource is
+ * skipped.
  *
- * @param module the module code-name or owner id
+ * @param module the owning NetBeans module code-name base
  * @param path   the module-relative resource path
  * @since 1.0
  */

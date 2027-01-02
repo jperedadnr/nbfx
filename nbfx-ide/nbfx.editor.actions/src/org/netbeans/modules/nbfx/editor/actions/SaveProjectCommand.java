@@ -55,6 +55,8 @@ class SaveProjectCommand extends SaveDocumentsCommand {
         super(IdeActionIds.SAVE_PROJECT,
                 NbBundle.getMessage(SaveProjectCommand.class, "CTL_SaveProjectCommand"), null, context);
         this.projectPath = projectPath;
+        // Beside Save and Save All, which are in the File menu.
+        setCategory(NbBundle.getMessage(SaveProjectCommand.class, "CTL_FileMenuCategory"));
         projectPath.addListener((obs, old, now) -> updateDisabled());
         updateDisabled();
     }

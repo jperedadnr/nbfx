@@ -57,6 +57,14 @@ public class ActionRegistryImplTest {
         Command scoped = withContext.resolve("context", Lookups.fixed("Scoped")).orElseThrow();
         assertNotSame(withContext.find("context").orElseThrow(), scoped);
         assertEquals("Scoped", scoped.getText());
+
+        layer(folder, "layer-document", LayerDocumentCommand.class);
+        layer(folder, "layer-global", LayerGlobalCommand.class);
+        ActionRegistryImpl withScoping = new ActionRegistryImpl(Lookup.EMPTY, folder);
+        assertTrue("layer commands opt into document scope explicitly",
+                withScoping.find("layer-document").orElseThrow().scopesToActiveDocument());
+        assertFalse("layer commands keep global scope by default",
+                withScoping.find("layer-global").orElseThrow().scopesToActiveDocument());
     }
 
     @Test
@@ -110,6 +118,25 @@ public class ActionRegistryImplTest {
         @Override
         public Command forContext(Lookup context) {
             return new RunnableCommand("context", context.lookup(String.class), null, () -> {});
+        }
+    }
+
+    public static final class LayerDocumentCommand extends RunnableCommand {
+
+        public LayerDocumentCommand() {
+            super("layer-document", "Document Layer", null, () -> {});
+        }
+
+        @Override
+        public boolean scopesToActiveDocument() {
+            return true;
+        }
+    }
+
+    public static final class LayerGlobalCommand extends RunnableCommand {
+
+        public LayerGlobalCommand() {
+            super("layer-global", "Global Layer", null, () -> {});
         }
     }
 

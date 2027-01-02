@@ -18,6 +18,9 @@
  */
 package org.netbeans.api.nbfx.views;
 
+import java.util.function.Consumer;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.scene.Node;
 import org.netbeans.api.nbfx.nodes.ExplorerContext;
 import org.netbeans.api.nbfx.nodes.NodeModel;
@@ -59,13 +62,38 @@ public interface NodeView {
     ExplorerContext selection();
 
     /**
+     * An observable view of {@link #selection()}, updated on the JavaFX Application Thread whenever
+     * the selected nodes or focus owner change. The default returns a constant snapshot property;
+     * live implementations should override it.
+     *
+     * @return the selection property, never {@code null}
+     * @since 1.15
+     */
+    default ReadOnlyObjectProperty<ExplorerContext> selectionProperty() {
+        return new ReadOnlyObjectWrapper<>(null, "selection", selection()).getReadOnlyProperty();
+    }
+
+    /**
+     * Installs a callback invoked when the user activates a node (Enter or double-click); {@code
+     * null} removes it. The default implementation does nothing.
+     *
+     * @param handler the activation handler, or {@code null}
+     * @since 1.15
+     */
+    default void setActivationHandler(Consumer<NodeModel> handler) {
+    }
+
+    /**
      * Installs the context-menu builder invoked on the JavaFX thread when the menu opens with the
      * current selection; {@code null} removes the builder. The builder returns fresh menu items
      * each time and may return an empty list.
      */
     void setContextMenuBuilder(NodeContextMenuBuilder builder);
 
-    /** Releases child-model listeners and menu state; idempotent. */
+    /**
+     * Releases child-model and metadata listeners, clears the root/items, menu state and selection;
+     * idempotent. After disposal, later model notifications cannot re-subscribe the view.
+     */
     default void dispose() {
     }
 }

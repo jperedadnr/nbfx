@@ -57,6 +57,12 @@ final class ThemeScopeImpl implements ThemeScope {
     /** Kept strongly here; the manager listens through a weak wrapper to avoid pinning the scope. */
     private final InvalidationListener themeListener;
     private final InvalidationListener weakThemeListener;
+    /** Reapplies this scope when user-theme token snapshots are invalidated. */
+    private final Runnable tokenListener = () -> {
+        if (!closed && Platform.isFxApplicationThread()) {
+            apply(theme);
+        }
+    };
 
     ThemeScopeImpl(Parent root, Theme initial, ObservableValue<Theme> following) {
         this.root = Objects.requireNonNull(root, "root");
@@ -77,11 +83,13 @@ final class ThemeScopeImpl implements ThemeScope {
         }
         try {
             apply(initial);
+            DefaultThemeTokens.addInvalidationListener(tokenListener);
             if (activeTheme != null) {
                 activeTheme.addListener(weakThemeListener);
             }
         } catch (RuntimeException | Error ex) {
             try {
+                DefaultThemeTokens.removeInvalidationListener(tokenListener);
                 if (activeTheme != null) {
                     activeTheme.removeListener(weakThemeListener);
                 }
@@ -165,6 +173,7 @@ final class ThemeScopeImpl implements ThemeScope {
         }
         requireFxThread();
         closed = true;
+        DefaultThemeTokens.removeInvalidationListener(tokenListener);
         if (activeTheme != null) {
             activeTheme.removeListener(weakThemeListener);
         }

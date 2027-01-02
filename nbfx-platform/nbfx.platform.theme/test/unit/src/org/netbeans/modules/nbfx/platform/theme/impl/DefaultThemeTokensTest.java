@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.theme.impl;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,14 +28,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.Platform;
 import org.junit.Test;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemeTokens;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 /** Background token loading, caching and invalidation. */
 public class DefaultThemeTokensTest {
@@ -88,6 +94,80 @@ public class DefaultThemeTokensTest {
             assertNotSame(first.get(), fresh);
             assertNotNull(fresh.get(5, TimeUnit.SECONDS).color("-nbfx-accent"));
             assertEquals("invalidation forces a fresh parse", 3, loads.get());
+        } finally {
+            DefaultThemeTokens.executor = previous;
+            DefaultThemeTokens.invalidateAll();
+        }
+    }
+
+    @Test
+    public void failedParseIsRemovedSoLaterLoadsRetry() throws Exception {
+        Executor previousExecutor = DefaultThemeTokens.executor;
+        java.util.function.Function<DefaultThemeTokens.Key, ThemeTokens> previousParser =
+                DefaultThemeTokens.parser;
+        DefaultThemeTokens.invalidateAll();
+        DefaultThemeTokens.executor = Runnable::run;
+        DefaultThemeTokens.parser = key -> {
+            throw new IllegalStateException("broken parse");
+        };
+        try {
+            CompletableFuture<ThemeTokens> failed =
+                    DefaultThemeTokens.prefetch("light", "default", false);
+            ExecutionException thrown = assertThrows(ExecutionException.class,
+                    () -> failed.get(5, TimeUnit.SECONDS));
+            assertEquals("broken parse", thrown.getCause().getMessage());
+
+            DefaultThemeTokens.parser = previousParser;
+            CompletableFuture<ThemeTokens> retried =
+                    DefaultThemeTokens.prefetch("light", "default", false);
+            assertNotSame("failed future is not retained", failed, retried);
+            assertNotNull(retried.get(5, TimeUnit.SECONDS).color("-nbfx-accent"));
+        } finally {
+            DefaultThemeTokens.parser = previousParser;
+            DefaultThemeTokens.executor = previousExecutor;
+            DefaultThemeTokens.invalidateAll();
+        }
+    }
+
+    @Test
+    public void defaultThemeDoesNotPrefetchUntilTokensAreRead() {
+        Executor previous = DefaultThemeTokens.executor;
+        AtomicInteger loads = new AtomicInteger();
+        DefaultThemeTokens.invalidateAll();
+        DefaultThemeTokens.executor = task -> {
+            loads.incrementAndGet();
+            task.run();
+        };
+        try {
+            DefaultTheme theme = new DefaultTheme("light", "Light", ThemeMode.LIGHT, "default");
+            assertEquals("constructing a theme does not parse tokens", 0, loads.get());
+            assertNotNull(theme.tokens().color("-nbfx-accent"));
+            assertEquals("token access loads the snapshot", 1, loads.get());
+        } finally {
+            DefaultThemeTokens.executor = previous;
+            DefaultThemeTokens.invalidateAll();
+        }
+    }
+
+    @Test
+    public void listingManagerThemesDoesNotPrefetchTheirTokens() throws Exception {
+        Executor previous = DefaultThemeTokens.executor;
+        AtomicInteger loads = new AtomicInteger();
+        DefaultThemeTokens.invalidateAll();
+        DefaultThemeTokens.executor = task -> {
+            loads.incrementAndGet();
+            task.run();
+        };
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                assertNotNull("ThemeManager service", manager);
+                int before = loads.get();
+                assertTrue("manager lists themes", manager.themes().size() > 1);
+                assertEquals("listing themes only prefetches the active theme, if any",
+                        before, loads.get());
+                return null;
+            });
         } finally {
             DefaultThemeTokens.executor = previous;
             DefaultThemeTokens.invalidateAll();

@@ -93,6 +93,8 @@ final class OutputCommands {
             super(id, NbBundle.getMessage(OutputCommands.class, "CMD_" + id),
                     new KeyCodeCombination(key, KeyCombination.SHORTCUT_DOWN));
             this.action = action;
+            // In no menu: they are of the tab of the Output, and listed as such.
+            setCategory(NbBundle.getMessage(OutputCommands.class, "CMD_category"));
             bindDisabled(ACTIVE.isNull());
         }
 
