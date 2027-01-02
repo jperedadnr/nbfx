@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Platform;
@@ -68,6 +69,7 @@ public final class ThemeRegistry {
     private static volatile List<RegisteredTheme> cache;
     private static boolean listening;
     private static long generation;
+    private static final AtomicBoolean REAPPLY_PENDING = new AtomicBoolean();
 
     private ThemeRegistry() {
     }
@@ -319,10 +321,14 @@ public final class ThemeRegistry {
         try {
             if (Platform.isFxApplicationThread()) {
                 reapplyTheme();
-            } else {
-                Platform.runLater(ThemeRegistry::reapplyTheme);
+            } else if (REAPPLY_PENDING.compareAndSet(false, true)) {
+                Platform.runLater(() -> {
+                    REAPPLY_PENDING.set(false);
+                    reapplyTheme();
+                });
             }
         } catch (RuntimeException ex) {
+            REAPPLY_PENDING.set(false);
             LOG.log(Level.FINE, "Theme registration changed without a running JavaFX toolkit", ex);
         }
     }

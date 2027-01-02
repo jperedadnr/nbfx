@@ -217,6 +217,21 @@
             <class package="org.netbeans.api.nbfx.views" name="NodeViewFactory"/>
             <class package="org.netbeans.api.nbfx.views" name="NodeContextMenuBuilder"/>
         </change>
+        <change id="views.node-view-followups">
+            <api name="netbeansfx_views"/>
+            <summary>Observable NodeView selection and activation handler.</summary>
+            <version major="1" minor="15"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>NodeView.selectionProperty()</code> for observable selection/focus updates
+                and <code>setActivationHandler(Consumer)</code> for Enter/double-click activation.
+                The default renderer also documents metadata refresh, lifecycle cleanup and accessible
+                roles/names. The module now requires <code>nbfx.api.nodes</code> 1.2.
+            </description>
+            <class package="org.netbeans.api.nbfx.views" name="NodeView"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

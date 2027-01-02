@@ -1687,8 +1687,11 @@ public interface ContentManager {
 The default `open(ContentSource)` keeps older custom managers source-compatible; the platform
 `platform.content.DefaultContentManager` implements it through `SourceRouter`. A source is opened
 into one or more contents (for multi-file or multi-result handlers), all registered with the
-manager; a source no handler accepts or a handler that returns no content reports a
-`ContentCreationException` with the source kind/handler context.
+manager; the first resulting content is activated even if another content was active. If a
+resulting id is already open, the existing content is reused and the handler-created duplicate is
+disposed instead of leaking or replacing it; a failure while disposing a duplicate is logged and
+does not fail the opened content. A source no handler accepts or a handler that returns no content
+reports a `ContentCreationException` with the source kind/handler context.
 
 ### 11.5 `EditorDocument` and `EditorService`
 
@@ -1729,14 +1732,20 @@ handling predicate. `platform.content.SourceRouter.open(source)` discovers handl
 (higher priority first, class-name tie-break), consults only handlers whose kinds contain the source
 kind and whose `canHandle` accepts it, and stops at the first handler that owns the source. That
 handler must return a non-empty list of non-null contents with unique non-null ids; an empty/null,
-duplicate or null-id result, a runtime failure or a thrown `ContentCreationException` fails the open
-without falling through to another handler and before any content is registered. Runtime failures
-are wrapped in `ContentCreationException` naming the handler and source kind. No matching handler
+duplicate or null-id result, a null `sourceKinds()` set, a throwing `priority()`/`sourceKinds()`/
+`canHandle()`, a runtime failure or a thrown `ContentCreationException` fails the open without
+falling through to another handler and before any content is registered. Runtime failures are
+wrapped in `ContentCreationException` naming the handler and source kind. No matching handler
 returns empty from the router and makes `ContentManager.open(source)` throw
-`ContentCreationException` naming the source kind. Each returned content is opened in order, so
-the first becomes active when the manager was empty. Tests cover file/URI/text/node routing,
-priority/predicate/class-name ordering, multi-file opening, invalid results, runtime and checked
-handler failures and lookup discovery.
+`ContentCreationException` naming the source kind. Each returned content is opened in order; the
+first result is activated, and a duplicate id reuses the already-open content while disposing the
+newly created candidate (cleanup failures are logged without failing the open). Handlers currently
+run synchronously on the caller's thread and must not block it; background loading and cancellation
+remain the next T4 source wiring step. Both standalone and embedded shells publish
+`platform.content.DefaultContentManager` as `api.content.ContentManager` in their context lookup,
+so source opening uses these same routing, activation and duplicate rules. Tests cover file/URI/text/node routing, priority/predicate/class-name ordering,
+multi-file/duplicate opening, invalid results, runtime/checked handler failures and lookup
+discovery.
 
 ## 12. Views
 
@@ -1805,6 +1814,8 @@ public interface NodeModel extends Lookup.Provider {
     default ResourceRef icon() { return null; }
     default ChildrenModel children() { return ChildrenModel.empty(); }
     @Override default Lookup getLookup() { return Lookup.EMPTY; }
+    default void addChangeListener(Runnable listener) {}
+    default void removeChangeListener(Runnable listener) {}
 }
 
 public interface ChildrenModel {
@@ -1832,12 +1843,15 @@ public record ExplorerContext(
 ```
 
 `NodeModel` defaults make leaves and lookup-free nodes ergonomic; `children()` returns
-`ChildrenModel.empty()` by default and `icon()` may be `null`. `ChildrenModel.children()` returns an
-immutable snapshot and listeners are notified when it changes; `empty()` is a shared immutable
-child model. `SimpleNodeModel` (immutable id/display name/icon/children/lookup; null children/lookup map to
-empty, null id/name throw NPE, blank id/name throw IAE) and `SimpleChildrenModel` (mutable child
-snapshot with listener notifications on the calling thread; one failing listener is logged and
-does not stop the others) are headless convenience implementations alongside the interfaces.
+`ChildrenModel.empty()` by default and `icon()` may be `null`. Display name/icon changes notify node
+listeners on the changing thread; `ChildrenModel.children()` must be a cheap, non-blocking immutable
+snapshot, with asynchronous loaders publishing replacement snapshots and listeners allowed from any
+thread (consumers marshal to FX). `empty()` is a shared immutable child model. `SimpleNodeModel`
+keeps immutable id/children/lookup, supports mutable display name/icon with listener isolation and
+provides `withFactory` as the lazy `ChildFactory` consumer; renderers may ask for the children of
+visible nodes to decide whether they have children, so factories must return a cheap snapshot
+promptly. `SimpleChildrenModel` validates unique child ids, defensively copies input, notifies on
+the calling thread and logs failing listeners without stopping the others.
 `ExplorerContext` defensively copies its selection, requires non-null selection/lookup with no null
 nodes and unique non-null selected node ids, allows a nullable `focusOwner`, and has an `empty()`
 value. No `Action[]`, no JavaFX and no `DataObject`/`DataNode`.
@@ -1852,6 +1866,8 @@ public interface NodeView {
     Node node();
     void setRoot(NodeModel root);
     ExplorerContext selection();
+    ReadOnlyObjectProperty<ExplorerContext> selectionProperty();
+    void setActivationHandler(Consumer<NodeModel> handler);
     void setContextMenuBuilder(NodeContextMenuBuilder builder);
     default void dispose() {}
 }
@@ -1874,12 +1890,18 @@ descendants; list/table kinds show the root's children. All kinds support multip
 preserve selection when child models refresh; the focus owner comes from the control's focus model
 when focused. Selection and focused node lookups are published as `ExplorerContext`; `ResourceRef`
 icons resolve through the owning module class loader (with optional `_dark` themed drawings and
-missing module/resource skip), controls expose accessible names, and an optional
-`NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are logged
-and yield an empty menu). Mutations and selection reads run on the JavaFX Application Thread;
-`setRoot(null)` clears and `dispose()` is idempotent and clears selection state. The default
-renderer provides icon/name cells today; custom cells, badges, DnD, inline rename,
-grouping/filter/sort and the layer-backed context-menu migration remain follow-up work.
+missing module/resource skip), controls expose kind-specific accessible roles/names, and an
+optional `NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are
+logged and yield an empty menu). `selectionProperty()` publishes selection/focus changes only when
+the selected nodes or focus owner actually change, node metadata listeners refresh visible cells
+and child/structural updates coalesce from non-FX threads, and an optional activation handler
+handles Enter/double-click on a non-empty cell (clicks on headers, scroll bars, empty space or the
+tree disclosure arrow and Enter without a target do not activate; Enter is consumed only when
+activation happens). Mutations and selection reads run on the JavaFX
+Application Thread; `setRoot(null)` detaches subscriptions, `dispose()` is idempotent, clears
+root/items/selection and blocks late expansion or updates from resubscribing. The default renderer
+provides icon/name cells today; custom cells, badges, DnD, inline rename, grouping/filter/sort and
+the layer-backed context-menu migration remain follow-up work.
 
 ## 14. Styling and theming
 
@@ -1919,8 +1941,12 @@ and `ThemeTokenProvider` resources must target `.root, .nbfx-theme-scope` so the
 a scene and an embedded scope; the `@ThemeTokenRegistration` processor lives in `api.theme` with
 the annotation. Parsed snapshots are cached in the background keyed by theme, accent, mode and the
 current token stylesheet list, so scopes and manager refreshes do not reread CSS on the FX thread.
-A daemon `WatchService` on the user `nbfx-themes` folder invalidates the cache when an overlay or
-sidecar changes, and token/theme registration invalidation clears derived snapshots as well.
+Only the active theme is prefetched by the manager; listing themes does not parse every theme.
+`Theme.tokens()` may wait on first access to a cold cache while parsing runs off the FX thread,
+and later accesses are cached; failed parses are evicted so a later call retries. A daemon
+`WatchService` on the user `nbfx-themes` folder invalidates the cache when an overlay or sidecar
+changes; token/theme registration invalidation clears derived snapshots as well, and live scopes
+reapply themselves so edited user-theme tokens reach their `tokens()` snapshot.
 
 ### 14.2 ThemeManager
 
@@ -2020,9 +2046,9 @@ bad registration cannot break startup or the theme menu. The applied scene recor
 so if a selected registered theme's layer entry disappears, the next reapply/theme switch
 recognizes and removes its stale sheet before applying the bundled fallback. Registry invalidation
 also clears cached token snapshots and reapplies the active theme on the FX thread (deferring via
-`Platform.runLater` or ignoring when no toolkit runs), so a removed selected registration drops its
-stale sheet immediately without an explicit reapply and a newly registered theme enters live scenes
-and menus. `ThemeRegistrationSupport` and the `api.theme` processor keep separate copies of the
+`Platform.runLater`, coalescing off-FX bursts into one reapply, and ignoring when no toolkit runs),
+so a removed selected registration drops its stale sheet immediately without an explicit reapply
+and a newly registered theme enters live scenes and menus. `ThemeRegistrationSupport` and the `api.theme` processor keep separate copies of the
 validation rules for module layering; `ThemeRegistrationParityTest` holds both to the same id,
 stylesheet-path and display-name decisions.
 

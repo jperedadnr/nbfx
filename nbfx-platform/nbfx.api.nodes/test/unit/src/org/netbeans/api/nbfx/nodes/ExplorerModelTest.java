@@ -21,6 +21,7 @@ package org.netbeans.api.nbfx.nodes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.openide.util.Lookup;
@@ -131,17 +132,78 @@ public class ExplorerModelTest {
     }
 
     @Test
+    public void simpleNodeMetadataChangesNotifyAndIsolateFailingListeners() {
+        SimpleNodeModel node = new SimpleNodeModel("node", "Original");
+        AtomicInteger changes = new AtomicInteger();
+        node.addChangeListener(() -> {
+            throw new IllegalStateException("broken metadata listener");
+        });
+        node.addChangeListener(changes::incrementAndGet);
+        node.setDisplayName("Original");
+        assertEquals(0, changes.get());
+        node.setDisplayName("Renamed");
+        assertEquals("Renamed", node.displayName());
+        assertEquals(1, changes.get());
+        ResourceRef icon = ResourceRef.of("test", "icons/node.png");
+        node.setIcon(icon);
+        assertSame(icon, node.icon());
+        assertEquals(2, changes.get());
+        node.setIcon(icon);
+        assertEquals(2, changes.get());
+        assertThrows(NullPointerException.class, () -> node.setDisplayName(null));
+        assertThrows(IllegalArgumentException.class, () -> node.setDisplayName(" "));
+    }
+
+    @Test
+    public void simpleChildrenRejectDuplicateIdsAndCopyInput() {
+        SimpleNodeModel first = new SimpleNodeModel("first", "First");
+        SimpleNodeModel duplicate = new SimpleNodeModel("first", "Duplicate");
+        List<NodeModel> input = new ArrayList<>();
+        input.add(first);
+        SimpleChildrenModel model = new SimpleChildrenModel(input);
+        input.clear();
+        assertEquals(List.of(first), model.children());
+        assertThrows(IllegalArgumentException.class,
+                () -> model.setChildren(List.of(first, duplicate)));
+        assertEquals("rejected change leaves snapshot intact", List.of(first), model.children());
+        assertThrows(IllegalArgumentException.class,
+                () -> new SimpleChildrenModel(List.of(first, duplicate)));
+    }
+
+    @Test
+    public void simpleNodeFactoryIsLazyAndCached() {
+        SimpleNodeModel leaf = new SimpleNodeModel("leaf", "Leaf");
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<NodeModel> parentSeen = new AtomicReference<>();
+        SimpleNodeModel root = SimpleNodeModel.withFactory("root", "Root", null, parent -> {
+            calls.incrementAndGet();
+            parentSeen.set(parent);
+            return new SimpleChildrenModel(List.of(leaf));
+        }, null);
+        assertEquals(0, calls.get());
+        ChildrenModel children = root.children();
+        assertSame(root, parentSeen.get());
+        assertSame(children, root.children());
+        assertEquals(1, calls.get());
+        assertEquals(List.of(leaf), children.children());
+        SimpleNodeModel broken = SimpleNodeModel.withFactory("broken", "Broken", null,
+                parent -> null, null);
+        assertThrows(IllegalStateException.class, broken::children);
+        assertThrows(NullPointerException.class,
+                () -> SimpleNodeModel.withFactory("null", "Null", null, null, null));
+    }
+
+    @Test
     public void childFactoryBuildsAHeadlessTree() {
         SimpleNodeModel leaf = new SimpleNodeModel("leaf", "Leaf");
         ChildFactory leaves = parent -> new SimpleChildrenModel(List.of(leaf));
-        SimpleNodeModel root = new SimpleNodeModel("root", "Root", null, null, null);
-        SimpleNodeModel branch = new SimpleNodeModel("branch", "Branch", null, leaves.create(root), null);
+        SimpleNodeModel root = SimpleNodeModel.withFactory("root", "Root", null, leaves, null);
         SimpleNodeModel tree = new SimpleNodeModel("tree", "Tree", null,
-                new SimpleChildrenModel(List.of(branch)), null);
+                new SimpleChildrenModel(List.of(root)), null);
 
-        assertEquals(List.of(branch), tree.children().children());
-        assertEquals(List.of(leaf), branch.children().children());
-        assertSame(leaves.create(root).children().get(0), leaf);
+        assertEquals(List.of(root), tree.children().children());
+        assertEquals(List.of(leaf), root.children().children());
+        assertSame(leaf, root.children().children().get(0));
     }
 
     @Test
