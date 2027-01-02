@@ -136,7 +136,11 @@ public class BuildRunnerTest {
 
     @Before
     public void installConsoles() {
-        MockLookup.setInstances((OutputConsole) (id, name) -> {
+        MockLookup.setInstances(outputConsole());
+    }
+
+    private OutputConsole outputConsole() {
+        return (id, name) -> {
             FakeConsole console = byId.get(id);
             if (console == null) {
                 console = new FakeConsole(name);
@@ -144,7 +148,7 @@ public class BuildRunnerTest {
                 consoles.add(console);
             }
             return console;
-        });
+        };
     }
 
     @After
@@ -596,5 +600,107 @@ public class BuildRunnerTest {
         assertNull(consoles.get(0).rerun);
         assertNull(consoles.get(1).rerun);
         assertNotNull(consoles.get(2).rerun);
+    }
+
+    /** Terminals that keep the runs asked of them, and what each run was told. */
+    private static final class FakeTerminals implements org.netbeans.api.nbfx.terminal.TerminalService {
+
+        boolean supported = true;
+        boolean programs;
+        final List<String> titles = new ArrayList<>();
+        final List<Runnable> again = new ArrayList<>();
+        final StringBuffer printed = new StringBuffer();
+        final CountDownLatch finished = new CountDownLatch(1);
+
+        @Override
+        public boolean isSupported() {
+            return supported;
+        }
+
+        @Override
+        public void open(Path directory) {
+        }
+
+        @Override
+        public boolean runsPrograms() {
+            return supported && programs;
+        }
+
+        @Override
+        public org.netbeans.api.nbfx.terminal.TerminalRun run(String id, String title, Runnable runAgain) {
+            if (!supported) {
+                return null;
+            }
+            titles.add(title);
+            again.add(runAgain);
+            return new org.netbeans.api.nbfx.terminal.TerminalRun() {
+                @Override
+                public org.netbeans.api.nbfx.execution.ExecutionHandle start(
+                        org.netbeans.api.nbfx.execution.ExecutionDescriptor descriptor) throws java.io.IOException {
+                    throw new java.io.IOException("nothing runs here");
+                }
+
+                @Override
+                public void print(String text) {
+                    printed.append(text);
+                }
+
+                @Override
+                public void finish() {
+                    finished.countDown();
+                }
+            };
+        }
+    }
+
+    /**
+     * Run goes where the user has their programs, a terminal or the Output window, and to the
+     * place told when one is; anything else that is run stays in the Output window.
+     */
+    @Test
+    public void aRunGoesToATerminalOrToTheOutputWindowAsToldOrAsTheUserHasIt() throws Exception {
+        FakeTerminals terminals = new FakeTerminals();
+        MockLookup.setInstances(outputConsole(), terminals);
+        assertTrue(BuildRunner.canRunInTerminal(dir));
+        assertFalse("the user has their programs in the Output window", BuildRunner.runsInTerminal(dir));
+
+        BuildRunner.run(dir, "run", "Run demo");
+        assertEquals(1, consoles.size());
+        assertEquals(List.of(), terminals.titles);
+
+        // Told to: in a terminal, named as its console would be, and with no console of its own.
+        BuildRunner.run(dir, "run", "Run other", true);
+        assertEquals(List.of("Run other"), terminals.titles);
+        assertEquals(1, consoles.size());
+        // There is no build tool in this folder: the terminal says so, and the run finishes there.
+        assertTrue(terminals.finished.await(30, TimeUnit.SECONDS));
+        assertTrue(terminals.printed.toString(), terminals.printed.length() > 0);
+        // Enter in the terminal runs it again, there.
+        terminals.again.get(0).run();
+        assertEquals(List.of("Run other", "Run other"), terminals.titles);
+
+        // The user has their programs in a terminal: Run goes there, unless told otherwise.
+        terminals.programs = true;
+        assertTrue(BuildRunner.runsInTerminal(dir));
+        BuildRunner.run(dir, "run", "Run third");
+        assertEquals(List.of("Run other", "Run other", "Run third"), terminals.titles);
+        BuildRunner.run(dir, "run", "Run fourth", false);
+        assertEquals(3, terminals.titles.size());
+        assertEquals(2, consoles.size());
+        // Run again from that console stays in the Output window.
+        consoles.get(1).rerun.run();
+        assertEquals(3, terminals.titles.size());
+        // A build is no program of the user: the Output window, whatever is told.
+        BuildRunner.run(dir, "build", "Build demo", true);
+        assertEquals(3, terminals.titles.size());
+        assertEquals(3, consoles.size());
+
+        // No terminals on this system: the Output window.
+        terminals.supported = false;
+        assertFalse(BuildRunner.canRunInTerminal(dir));
+        assertFalse(BuildRunner.runsInTerminal(dir));
+        BuildRunner.run(dir, "run", "Run fifth", true);
+        assertEquals(3, terminals.titles.size());
+        assertEquals(4, consoles.size());
     }
 }

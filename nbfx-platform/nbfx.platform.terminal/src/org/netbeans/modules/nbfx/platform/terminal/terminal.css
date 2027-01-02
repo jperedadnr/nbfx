@@ -1,0 +1,238 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+/* Output view */
+
+/* The terminal is drawn on a canvas, which has no styles: the view reads the colours of the theme
+   from children styled with them. The sixteen named colours and the text are those of the Output
+   window, made to be read on the background of the editor. */
+.terminal-view {
+    -fx-background-color: -nbfx-editor-bg;
+}
+.terminal-view > .terminal-color-0 { -fx-background-color: -nbfx-output-ansi-black; }
+.terminal-view > .terminal-color-1 { -fx-background-color: -nbfx-output-ansi-red; }
+.terminal-view > .terminal-color-2 { -fx-background-color: -nbfx-output-ansi-green; }
+.terminal-view > .terminal-color-3 { -fx-background-color: -nbfx-output-ansi-yellow; }
+.terminal-view > .terminal-color-4 { -fx-background-color: -nbfx-output-ansi-blue; }
+.terminal-view > .terminal-color-5 { -fx-background-color: -nbfx-output-ansi-magenta; }
+.terminal-view > .terminal-color-6 { -fx-background-color: -nbfx-output-ansi-cyan; }
+.terminal-view > .terminal-color-7 { -fx-background-color: -nbfx-output-ansi-white; }
+.terminal-view > .terminal-color-8 { -fx-background-color: -nbfx-output-ansi-bright-black; }
+.terminal-view > .terminal-color-9 { -fx-background-color: -nbfx-output-ansi-bright-red; }
+.terminal-view > .terminal-color-10 { -fx-background-color: -nbfx-output-ansi-bright-green; }
+.terminal-view > .terminal-color-11 { -fx-background-color: -nbfx-output-ansi-bright-yellow; }
+.terminal-view > .terminal-color-12 { -fx-background-color: -nbfx-output-ansi-bright-blue; }
+.terminal-view > .terminal-color-13 { -fx-background-color: -nbfx-output-ansi-bright-magenta; }
+.terminal-view > .terminal-color-14 { -fx-background-color: -nbfx-output-ansi-bright-cyan; }
+.terminal-view > .terminal-color-15 { -fx-background-color: -nbfx-output-ansi-bright-white; }
+.terminal-view > .terminal-color-foreground { -fx-background-color: -nbfx-output-text; }
+.terminal-view > .terminal-color-background { -fx-background-color: -nbfx-editor-bg; }
+.terminal-view > .terminal-color-selection { -fx-background-color: -nbfx-editor-selection; }
+.terminal-view > .terminal-color-match { -fx-background-color: -nbfx-editor-search-match; }
+
+/* The view: its terminals on the canvas, beside their tool bar, as the Output view. */
+.terminal-pane {
+    -fx-background-color: -nbfx-canvas;
+}
+
+/* The terminal tabs: the pane tabs of the main window, on the canvas of the view. */
+.nbfx-tab-pane:terminal-tabs > .tab-header-area,
+.nbfx-tab-pane:terminal-tabs > .tab-header-area > .tab-header-background,
+.nbfx-tab-pane:terminal-tabs:top > .tab-header-area > .tab-header-background,
+.nbfx-tab-pane:terminal-tabs:focused > .tab-header-area > .tab-header-background,
+.nbfx-tab-pane:terminal-tabs:dock-focused > .tab-header-area > .tab-header-background,
+.nbfx-tab-pane:terminal-tabs:top:focused > .tab-header-area > .tab-header-background,
+.nbfx-tab-pane:terminal-tabs:top:dock-focused > .tab-header-area > .tab-header-background {
+    -fx-background-color: -nbfx-canvas, -nbfx-canvas;
+}
+
+.nbfx-tab-pane:terminal-tabs {
+    -fx-padding: 3 0 0 0;
+    -fx-background-color: -nbfx-canvas;
+}
+.nbfx-tab-pane:terminal-tabs:single {
+    -fx-padding: 0;
+}
+/* Hide the tab header while there is a single terminal: the Terminal tab itself names it. */
+.nbfx-tab-pane:terminal-tabs:single > .tab-header-area {
+    -fx-pref-height: 0;
+    -fx-min-height: 0;
+    -fx-max-height: 0;
+    -fx-padding: 0;
+    visibility: hidden;
+}
+
+/* What the view says with no terminal, and where there are none. */
+.terminal-empty {
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 12;
+    -fx-wrap-text: true;
+    -fx-text-alignment: center;
+}
+
+/* The tool bar beside the tabs: 16px icons in 20px buttons, as the NetBeans tool bars. */
+.tool-bar.terminal-toolbar {
+    -fx-padding: 2 1 2 1;
+    -fx-spacing: 1;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent -nbfx-border transparent transparent;
+    -fx-border-width: 0 1 0 0;
+}
+
+.tool-bar.terminal-toolbar > .container > .terminal-tool-button,
+.tool-bar.terminal-toolbar > .tool-bar-overflow-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+    -fx-padding: 2;
+    -fx-content-display: graphic-only;
+    -fx-min-width: 20;
+    -fx-min-height: 20;
+    -fx-pref-width: 20;
+    -fx-pref-height: 20;
+}
+
+.tool-bar.terminal-toolbar > .container > .terminal-tool-button:hover,
+.tool-bar.terminal-toolbar > .tool-bar-overflow-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.tool-bar.terminal-toolbar > .container > .terminal-tool-button:armed {
+    -fx-background-color: -nbfx-pressed;
+}
+
+.tool-bar.terminal-toolbar > .container > .terminal-tool-button:disabled {
+    -fx-opacity: 0.4;
+}
+
+/* The scroll bar over what scrolled off: the one of the editor and of the consoles of the Output view. */
+.terminal-view > .scroll-bar:vertical {
+    -fx-padding: 0;
+}
+
+.terminal-view > .scroll-bar:vertical,
+.terminal-view > .scroll-bar:vertical:focused {
+    -fx-background-color: -nbfx-track;
+}
+
+.terminal-view > .scroll-bar:vertical > .track {
+    -fx-background-color: -nbfx-track;
+    -fx-border-width: 0;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-background-insets: 0;
+}
+
+.terminal-view > .scroll-bar:vertical > .increment-button,
+.terminal-view > .scroll-bar:vertical > .decrement-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0em;
+    -fx-padding: 0 5 0 5;
+}
+
+.terminal-view > .scroll-bar:vertical > .increment-button > .increment-arrow,
+.terminal-view > .scroll-bar:vertical > .decrement-button > .decrement-arrow {
+    -fx-shape: " ";
+    -fx-padding: 0;
+}
+
+.terminal-view > .scroll-bar:vertical > .thumb {
+    -fx-background-color: transparent, -nbfx-thumb;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 20;
+}
+
+.terminal-view > .scroll-bar:vertical:hover > .thumb {
+    -fx-background-color: transparent, -nbfx-thumb-hover;
+}
+
+.terminal-view > .scroll-bar:vertical:pressed > .thumb {
+    -fx-background-color: transparent, -nbfx-thumb-pressed;
+}
+
+/* The find bar under a terminal: the one of the consoles of the Output view. */
+.terminal-view > .terminal-find-bar {
+    -fx-background-color: -nbfx-track;
+    -fx-border-color: -nbfx-editor-bar-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 2 2 2 6;
+    -fx-spacing: 2;
+}
+
+.terminal-view > .terminal-find-bar > .find-label {
+    -fx-font-size: 0.9em;
+    -fx-text-fill: -nbfx-editor-text;
+    -fx-padding: 0 4 0 0;
+}
+
+.terminal-view > .terminal-find-bar:not-found > .find-field {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-padding: 2;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button:hover {
+    -fx-background-color: -nbfx-hover;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button:armed,
+.terminal-view > .terminal-find-bar > .find-tool-button:selected {
+    -fx-background-color: -nbfx-pressed;
+}
+
+.terminal-view > .terminal-find-bar > .find-tool-button:selected:hover {
+    -fx-background-color: -nbfx-editor-button-selected-hover;
+}
+
+.terminal-view > .terminal-find-bar > .separator {
+    -fx-padding: 0 3 0 3;
+}
+
+.terminal-view > .terminal-find-bar > .find-counter {
+    -fx-font-size: 0.85em;
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 0 4 0 8;
+}
+
+.terminal-view > .terminal-find-bar:not-found > .find-counter {
+    -fx-text-fill: -nbfx-editor-text-error;
+}
+
+.terminal-view > .terminal-find-bar > .find-close {
+    -fx-background-color: transparent;
+    -fx-background-radius: 3;
+    -fx-font-size: 0.9em;
+    -fx-text-fill: -nbfx-text-muted;
+    -fx-padding: 1 5 1 5;
+}
+
+.terminal-view > .terminal-find-bar > .find-close:hover {
+    -fx-background-color: -nbfx-danger-soft;
+    -fx-text-fill: -nbfx-on-accent;
+}
+
+.terminal-view > .terminal-find-bar > .find-close:armed {
+    -fx-background-color: -nbfx-danger-pressed;
+    -fx-text-fill: -nbfx-on-accent;
+}

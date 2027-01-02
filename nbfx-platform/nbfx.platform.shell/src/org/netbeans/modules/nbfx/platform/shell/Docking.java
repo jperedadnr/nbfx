@@ -27,7 +27,9 @@ import org.netbeans.modules.nbfx.platform.docking.DockArea;
 import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.netbeans.modules.nbfx.platform.docking.WindowLayoutRegistry;
 import java.util.Map;
+import javafx.scene.Parent;
 import javafx.scene.control.TabPane;
+import javafx.stage.Window;
 
 /**
  * The legacy static docking facade. The docking state itself lives in the application-scoped
@@ -110,6 +112,23 @@ public final class Docking {
     /** The window manager installed on the active runtime, or {@code null}. */
     public static WindowManager windowManager() {
         return active == null ? null : active.windowManager();
+    }
+
+    /** The embedded shell's host-theme support on the active runtime, or {@code null}. */
+    static HostThemeSupport hostThemeSupport() {
+        return active == null ? null : active.hostThemeSupport();
+    }
+
+    /**
+     * Registers a host-theme scope for {@code root} when the active runtime is an embedded shell
+     * with a {@link HostThemeSupport}; returns {@code null} for standalone or neutral runtimes.
+     */
+    static HostThemeSupport.Registration registerHostTheme(Parent root, Window window) {
+        HostThemeSupport support = hostThemeSupport();
+        if (support == null) {
+            return null;
+        }
+        return window == null ? support.register(root) : support.register(root, window);
     }
 
     /** The application's area, or {@code null} before it is created (or headless). */

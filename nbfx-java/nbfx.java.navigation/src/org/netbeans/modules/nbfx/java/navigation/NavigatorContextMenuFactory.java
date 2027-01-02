@@ -30,6 +30,7 @@ import org.netbeans.modules.nbfx.project.context.ProjectEditorScope;
 import org.netbeans.api.nbfx.project.OpenProject;
 import org.netbeans.api.nbfx.project.ProjectOpener;
 import org.netbeans.api.nbfx.project.ProjectRegistry;
+import org.netbeans.api.nbfx.terminal.TerminalService;
 import org.netbeans.modules.nbfx.platform.shell.DesktopActions;
 import org.netbeans.modules.nbfx.ide.file.FileClipboardActions;
 import org.netbeans.modules.nbfx.java.navigation.utils.NavigatorIcons;
@@ -475,7 +476,15 @@ final class NavigatorContextMenuFactory<T> {
         MenuItem item = new MenuItem(message("ContextMenu.openInTerminal"));
         item.setOnAction(e -> runAfterHiding(item, () -> {
             File file = FileUtil.toFile(fo);
-            if (file != null) {
+            if (file == null) {
+                return;
+            }
+            // The terminal of the application, in the folder of the file; the one of the system where it has none.
+            TerminalService terminals = Lookup.getDefault().lookup(TerminalService.class);
+            File folder = file.isDirectory() ? file : file.getParentFile();
+            if (terminals != null && terminals.isSupported() && folder != null) {
+                terminals.open(folder.toPath());
+            } else {
                 DesktopActions.openInTerminal(file);
             }
         }));

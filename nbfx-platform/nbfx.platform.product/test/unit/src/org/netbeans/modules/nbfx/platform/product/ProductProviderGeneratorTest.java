@@ -128,12 +128,13 @@ public class ProductProviderGeneratorTest {
                 new PrintStream(out), new PrintStream(err)));
     }
 
-    private static String classpath() {
+    private static String classpath() throws java.net.URISyntaxException {
         List<String> entries = new ArrayList<>();
         for (Class<?> type : List.of(Product.class, ResourceRef.class, ServiceProvider.class)) {
             URL location = type.getProtectionDomain().getCodeSource().getLocation();
             assertNotNull("no code source for " + type, location);
-            entries.add(Path.of(location.getPath()).toString());
+            // As a URI: the path of the URL is no path of a disk with drives, nor one with a blank in it.
+            entries.add(Path.of(location.toURI()).toString());
         }
         String current = System.getProperty("java.class.path");
         if (current != null && !current.isBlank()) {

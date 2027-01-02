@@ -21,6 +21,7 @@ nbfx-platform/nbfx.api.actions
 nbfx-platform/nbfx.api.content
 nbfx-platform/nbfx.api.docking
 nbfx-platform/nbfx.api.editor
+nbfx-platform/nbfx.api.execution
 nbfx-platform/nbfx.api.layer
 nbfx-platform/nbfx.api.layout
 nbfx-platform/nbfx.api.nodes
@@ -32,6 +33,7 @@ nbfx-platform/nbfx.api.resources
 nbfx-platform/nbfx.api.shell
 nbfx-platform/nbfx.api.status
 nbfx-platform/nbfx.api.templates
+nbfx-platform/nbfx.api.terminal
 nbfx-platform/nbfx.api.theme
 nbfx-ide/nbfx.api.diff
 nbfx-ide/nbfx.api.vcs

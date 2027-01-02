@@ -100,6 +100,7 @@ public class GitIgnoreTest {
 
     @Test
     public void aNameThatIsAPatternToGitIgnoresThatFileAndNoOther() throws Exception {
+        GitRefsTest.assumeNamed("a[1]*.txt");
         write("a[1]*.txt", "mine\n");
         write("a1x.txt", "mine\n");
 

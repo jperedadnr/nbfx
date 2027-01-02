@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!DOCTYPE api-answers PUBLIC "-//NetBeans//DTD Arch Answers//EN" "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch.dtd" [
+  <!ENTITY api-questions SYSTEM "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch-api-questions.xml">
+]>
+
+<api-answers
+  question-version="1.29"
+  author="jpereda"
+>
+
+  &api-questions;
+
+  <answer id="arch-what">
+    <p>
+      The <b>nbfx Terminal API</b> is the contract of the terminal of the application: the
+      <a href="@TOP@/org/netbeans/api/nbfx/terminal/TerminalService.html">TerminalService</a>, which opens a
+      terminal in a folder and gives a terminal to what the application runs.
+    </p>
+  </answer>
+
+  <answer id="arch-overall">
+    <p>
+      A module that wants its user at a command line in a folder - the folder of a project, of a
+      file in a tree - asks the <code>TerminalService</code>, found in the global Lookup, to open
+      a terminal there. The service says whether the application has terminals on this system;
+      where it has, a new terminal with the shell of the user comes to the front, in the Terminal
+      view. The contract has no toolkit type and says nothing of how a terminal is drawn or what
+      runs it: the platform's <code>platform.terminal</code>, an implementation module that
+      publishes nothing, provides the service on the pseudo-terminals of
+      <code>api.execution</code>.
+    </p>
+    <p>
+      A module that runs a program of the user asks the same service for the terminal of a run,
+      a <code>TerminalRun</code>: a tab of its own in which it starts its processes one after the
+      other, each on the pseudo-terminal - described and handled with the types of
+      <code>api.execution</code>, which this contract therefore depends on -, prints what it has
+      to say between them and finishes the run. Where the application has no terminals the service
+      gives none, and the module runs the program its other way; whether the user has their
+      programs in a terminal or in the Output window, when a command does not say, the service
+      tells too.
+    </p>
+  </answer>
+
+  <answer id="arch-usecases">
+    <ul>
+      <li>Open in Terminal, on a file or a folder of a project, opens a terminal of the application in that folder.</li>
+      <li>Where the application has no terminals, the same action opens the terminal of the system instead.</li>
+      <li>Run of a project runs the program in a terminal, where it reads what is typed; the Output window stays the home of builds.</li>
+    </ul>
+  </answer>
+
+  <answer id="arch-quality">
+    <p>
+      The contract is one interface; it is exercised by the tests of its implementation, with a
+      view on a headless toolkit.
+    </p>
+  </answer>
+
+  <answer id="dep-jrejdk">
+    <p>A JDK is required only to compile.</p>
+  </answer>
+
+  <answer id="deploy-packages">
+    <p>Only <code>org.netbeans.api.nbfx.terminal</code> is public.</p>
+  </answer>
+
+  <answer id="lookup-lookup">
+    <p>Clients find <code>TerminalService</code> in the global Lookup.</p>
+  </answer>
+
+  <answer id="lookup-register">
+    <p>Nothing; the platform's <code>platform.terminal</code> registers the service.</p>
+  </answer>
+
+  <answer id="resources-layer">
+    <p>None.</p>
+  </answer>
+
+  <answer id="resources-read">
+    <p>None.</p>
+  </answer>
+
+  <answer id="resources-preferences">
+    <p>None.</p>
+  </answer>
+
+  <answer id="exec-process">
+    <p>The implementation starts the shell of a terminal through <code>api.execution</code>.</p>
+  </answer>
+
+  <answer id="exec-threading">
+    <p>
+      Every method of the service is safe to call from any thread, and none waits: the
+      implementation goes to its user interface thread itself.
+    </p>
+  </answer>
+
+  <answer id="perf-startup">
+    <p>No code runs at startup.</p>
+  </answer>
+
+  <answer id="perf-exit">
+    <p>No code runs on exit.</p>
+  </answer>
+
+  <answer id="default">
+    <p>No special requirements.</p>
+  </answer>
+
+</api-answers>

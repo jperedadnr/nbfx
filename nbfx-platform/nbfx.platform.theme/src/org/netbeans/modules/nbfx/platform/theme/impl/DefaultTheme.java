@@ -35,7 +35,6 @@ final class DefaultTheme implements Theme {
     private final ThemeMode mode;
     private final String accentScheme;
     private final List<ResourceRef> stylesheets;
-    private volatile ThemeTokens tokens;
 
     DefaultTheme(String id, String displayName, ThemeMode mode, String accentScheme) {
         this.id = Objects.requireNonNull(id, "id");
@@ -51,6 +50,7 @@ final class DefaultTheme implements Theme {
                     AccentSchemes.resourcePath(accentScheme, dark)));
         }
         this.stylesheets = List.copyOf(refs);
+        DefaultThemeTokens.prefetch(id, accentScheme, mode == ThemeMode.DARK);
     }
 
     @Override
@@ -80,17 +80,7 @@ final class DefaultTheme implements Theme {
 
     @Override
     public ThemeTokens tokens() {
-        ThemeTokens snapshot = tokens;
-        if (snapshot == null) {
-            synchronized (this) {
-                snapshot = tokens;
-                if (snapshot == null) {
-                    snapshot = DefaultThemeTokens.load(id, accentScheme, mode == ThemeMode.DARK);
-                    tokens = snapshot;
-                }
-            }
-        }
-        return snapshot;
+        return DefaultThemeTokens.load(id, accentScheme, mode == ThemeMode.DARK);
     }
 
     @Override

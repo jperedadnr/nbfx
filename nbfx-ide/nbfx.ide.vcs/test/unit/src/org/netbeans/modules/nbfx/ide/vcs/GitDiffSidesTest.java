@@ -432,6 +432,7 @@ public class GitDiffSidesTest {
         } catch (UnsupportedOperationException | IOException ex) {
             Assume.assumeNoException("no links on this disk", ex);
         }
+        GitRefsTest.assumeGitKeepsLinks(root);
         git("add", "-A");
         git("commit", "--quiet", "-m", "a link");
         // The file it points to changes: the link does not.
@@ -450,6 +451,9 @@ public class GitDiffSidesTest {
         // Replaced by a file with what it pointed to for a text: a change of what it is.
         Files.delete(link);
         Files.writeString(link, "deleted.txt");
+        // Told by the mode of the file, which a disk that keeps no permissions does not give.
+        Assume.assumeTrue("no permissions on this disk",
+                Files.getFileAttributeView(link, java.nio.file.attribute.PosixFileAttributeView.class) != null);
         assertEquals("File mode changed: 120000 \u2192 100644",
                 pairOf("src/link.txt", VcsCompareMode.HEAD_VS_WORKING_TREE).note());
     }

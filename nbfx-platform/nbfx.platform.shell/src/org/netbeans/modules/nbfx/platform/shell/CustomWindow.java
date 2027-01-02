@@ -50,6 +50,9 @@ final class CustomWindow implements DockWindow {
     private final WindowOptions options;
     private final WindowContent content;
     private final Stage stage;
+    private final Parent sceneRoot;
+    private final boolean applyTheme;
+    private HostThemeSupport.Registration hostTheme;
     private boolean closed;
     private boolean disposing;
 
@@ -68,9 +71,10 @@ final class CustomWindow implements DockWindow {
         if (root.getScene() != null || root.getParent() != null) {
             throw new IllegalArgumentException("Custom window content root is already attached");
         }
+        this.applyTheme = applyTheme;
+        this.sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
         this.stage = new Stage();
         try {
-            Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
             Scene scene = new Scene(sceneRoot, options.width(), options.height());
             scene.getStylesheets().add(NbfxTabPane.stylesheet());
             if (applyTheme) {
@@ -80,6 +84,8 @@ final class CustomWindow implements DockWindow {
                             "ThemeManager service is required to theme a custom window");
                 }
                 manager.attach(scene);
+            } else {
+                attachHostTheme();
             }
             stage.setScene(scene);
             Objects.requireNonNull(configure, "configure").accept(stage);
@@ -97,6 +103,7 @@ final class CustomWindow implements DockWindow {
                 }
             });
         } catch (RuntimeException | Error ex) {
+            detachHostTheme();
             stage.setOnCloseRequest(null);
             try {
                 stage.close();
@@ -104,6 +111,21 @@ final class CustomWindow implements DockWindow {
                 ex.addSuppressed(closeFailure);
             }
             throw ex;
+        }
+    }
+
+    private void attachHostTheme() {
+        if (applyTheme || hostTheme != null && !hostTheme.isClosed()) {
+            return;
+        }
+        hostTheme = Docking.registerHostTheme(sceneRoot, stage);
+    }
+
+    private void detachHostTheme() {
+        HostThemeSupport.Registration registration = hostTheme;
+        hostTheme = null;
+        if (registration != null) {
+            registration.close();
         }
     }
 
@@ -153,14 +175,21 @@ final class CustomWindow implements DockWindow {
         if (closed) {
             throw new IllegalStateException("Window is closed");
         }
+        if (!applyTheme) {
+            attachHostTheme();
+        }
         WindowActivation.show(stage);
     }
 
     @Override
     public void hide() {
         if (!closed) {
-            stage.hide();
-            owner.saveCustomWindowBounds(this);
+            try {
+                stage.hide();
+            } finally {
+                detachHostTheme();
+                owner.saveCustomWindowBounds(this);
+            }
         }
     }
 
@@ -225,6 +254,7 @@ final class CustomWindow implements DockWindow {
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Cannot close content for custom window " + id, ex);
         } finally {
+            detachHostTheme();
             closed = true;
             owner.removeCustomWindow(this);
         }

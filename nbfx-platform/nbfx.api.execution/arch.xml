@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!DOCTYPE api-answers PUBLIC "-//NetBeans//DTD Arch Answers//EN" "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch.dtd" [
+  <!ENTITY api-questions SYSTEM "../../nbbuild/antsrc/org/netbeans/nbbuild/Arch-api-questions.xml">
+]>
+
+<api-answers
+  question-version="1.29"
+  author="jpereda"
+>
+
+  &api-questions;
+
+  <answer id="arch-what">
+    <p>
+      The <b>nbfx Execution API</b> is the contract of the processes the application starts: the
+      <a href="@TOP@/org/netbeans/api/nbfx/execution/ExecutionService.html">ExecutionService</a>, the
+      <a href="@TOP@/org/netbeans/api/nbfx/execution/ExecutionDescriptor.html">ExecutionDescriptor</a> of what to run, the
+      <a href="@TOP@/org/netbeans/api/nbfx/execution/ExecutionOutput.html">ExecutionOutput</a> that takes what it writes and the
+      <a href="@TOP@/org/netbeans/api/nbfx/execution/ExecutionHandle.html">ExecutionHandle</a> of the running process.
+    </p>
+  </answer>
+
+  <answer id="arch-overall">
+    <p>
+      A build, a run or a debug session describes its process - command line, working directory,
+      environment - and starts it through the <code>ExecutionService</code>. The service reads
+      the output and the error stream of the process for as long as it runs and gives them to the
+      caller as lines of text, with the start of a line that is not ended once nothing more comes
+      for a moment: the prompt of a program that waits for its user. The handle writes to the
+      standard input of the process, closes it, stops the process with the processes it
+      started, and tells its end, which comes after the last of its output. The contract has no
+      toolkit type and does not know the Output window: the caller writes what it is given to a
+      console of <code>api.output</code>, or reads it. The platform's <code>platform.execution</code>,
+      an implementation module that publishes nothing, provides the service with processes of
+      the system on pipes. A descriptor may ask for a pseudo-terminal of a size instead, where
+      the service has them - macOS, Linux and Windows: the process then has that terminal as
+      its own, the controlling one of its session or its console, its output comes as it is written, for a terminal
+      to draw, what is written to it is typed, and its handle resizes the terminal.
+    </p>
+  </answer>
+
+  <answer id="arch-usecases">
+    <ul>
+      <li>A build runs the command line of its tool and streams its output into a console.</li>
+      <li>A build of several steps starts each when the one before ended with success.</li>
+      <li>The Stop action of a console stops the tool and the compiler, tests or program it started.</li>
+      <li>What the user types in a console goes to the standard input of the running program.</li>
+      <li>A debug session starts its program, reads the address it listens on from its first lines, and shows the rest.</li>
+      <li>A terminal view starts a shell on a pseudo-terminal, draws what it writes, types what its user types and follows the size of its window.</li>
+    </ul>
+  </answer>
+
+  <answer id="arch-quality">
+    <p>
+      The descriptor and the defaults of the contract have unit tests here; the contract is exercised by the
+      tests of its implementation, which run real processes, and by the AppShell conformance fixture, with
+      imports of the API only.
+    </p>
+  </answer>
+
+  <answer id="dep-jrejdk">
+    <p>A JDK is required only to compile.</p>
+  </answer>
+
+  <answer id="deploy-packages">
+    <p>Only <code>org.netbeans.api.nbfx.execution</code> is public.</p>
+  </answer>
+
+  <answer id="lookup-lookup">
+    <p>Clients find <code>ExecutionService</code> in the global Lookup.</p>
+  </answer>
+
+  <answer id="lookup-register">
+    <p>Nothing; the platform's <code>platform.execution</code> registers the service.</p>
+  </answer>
+
+  <answer id="resources-layer">
+    <p>None.</p>
+  </answer>
+
+  <answer id="resources-read">
+    <p>None.</p>
+  </answer>
+
+  <answer id="resources-preferences">
+    <p>None.</p>
+  </answer>
+
+  <answer id="exec-process">
+    <p>
+      The implementation starts the processes its clients describe, each with a daemon thread for each of its
+      streams and one for what is written to it. A process on a pseudo-terminal is started through the C
+      library of the system, called with the foreign function API of the JDK: the application runs with
+      native access enabled.
+    </p>
+  </answer>
+
+  <answer id="exec-threading">
+    <p>
+      Every method of the service and of a handle is safe to call from any thread, and none but
+      <code>ExecutionHandle.waitFor()</code> waits. The output of a process and the listeners of its end are
+      called on threads of the service: a client that shows them goes to its user interface thread itself.
+    </p>
+  </answer>
+
+  <answer id="perf-startup">
+    <p>No code runs at startup.</p>
+  </answer>
+
+  <answer id="perf-exit">
+    <p>No code runs on exit.</p>
+  </answer>
+
+  <answer id="default">
+    <p>No special requirements.</p>
+  </answer>
+
+</api-answers>

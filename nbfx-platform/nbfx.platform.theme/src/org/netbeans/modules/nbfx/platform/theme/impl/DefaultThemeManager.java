@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -53,9 +55,13 @@ public final class DefaultThemeManager implements ThemeManager {
     private final ReadOnlyObjectWrapper<Theme> active = new ReadOnlyObjectWrapper<>(this, "theme");
     private final ReadOnlyObjectProperty<Theme> activeView = active.getReadOnlyProperty();
     /** Windows attached through {@link #attach(Window)}, with their scene listener. */
+    private static final Logger LOG = Logger.getLogger(DefaultThemeManager.class.getName());
     private final Map<Window, ChangeListener<Scene>> attachedWindows = new WeakHashMap<>();
     private String lastKey;
     private volatile ThemePolicy policy;
+    /** The OS color-scheme property observed while a product policy is active. */
+    private ObservableValue<ColorScheme> schemeSource;
+    private ChangeListener<ColorScheme> schemeListener;
 
     public DefaultThemeManager() {
         ThemeEvents.addListener(this::refreshFromEvent);
@@ -113,8 +119,76 @@ public final class DefaultThemeManager implements ThemeManager {
     public void dispose() {
         requireFxThread();
         detachWindows();
+        unsubscribeScheme();
         policy = null;
         NbfxTheme.dispose();
+    }
+
+    private void subscribeScheme() {
+        if (schemeSource != null) {
+            return;
+        }
+        try {
+            ObservableValue<ColorScheme> source = NbfxTheme.platformSchemeProperty();
+            ChangeListener<ColorScheme> listener = (observable, was, now) ->
+                    onPlatformSchemeChanged(now);
+            source.addListener(listener);
+            schemeSource = source;
+            schemeListener = listener;
+        } catch (RuntimeException ex) {
+            LOG.log(Level.FINE, "Cannot follow OS color-scheme changes", ex);
+        }
+    }
+
+    private void unsubscribeScheme() {
+        if (schemeSource != null && schemeListener != null) {
+            try {
+                schemeSource.removeListener(schemeListener);
+            } catch (RuntimeException ex) {
+                LOG.log(Level.FINE, "Cannot stop following OS color-scheme changes", ex);
+            }
+        }
+        schemeSource = null;
+        schemeListener = null;
+    }
+
+    private void onPlatformSchemeChanged(ColorScheme scheme) {
+        ThemePolicy current = policy;
+        if (current == null || NbfxTheme.mode() != ThemeMode.SYSTEM
+                || NbfxTheme.hasUserSelectedTheme()) {
+            refresh();
+            return;
+        }
+        String desired = policyDefaultForScheme(current, scheme);
+        if (desired != null && !desired.equals(NbfxTheme.selectedTheme())) {
+            boolean modeChoice = NbfxTheme.hasUserSelectedMode();
+            NbfxTheme.selectTheme(desired, ThemeMode.SYSTEM);
+            NbfxTheme.setUserSelections(false, modeChoice);
+        }
+        refresh();
+    }
+
+    private static ColorScheme schemeForMode(ThemeMode mode) {
+        if (mode == ThemeMode.SYSTEM) {
+            return NbfxTheme.platformColorScheme();
+        }
+        return mode == ThemeMode.DARK ? ColorScheme.DARK : ColorScheme.LIGHT;
+    }
+
+    /**
+     * The policy default for {@code scheme}: {@code defaultTheme} when its scheme matches,
+     * otherwise {@code alternateDefaultTheme} when present and matching, otherwise the main
+     * default (whose mismatch falls back to the matching brand palette).
+     */
+    private static String policyDefaultForScheme(ThemePolicy policy, ColorScheme scheme) {
+        if (NbfxTheme.colorScheme(policy.defaultTheme()) == scheme) {
+            return policy.defaultTheme();
+        }
+        String alternate = policy.alternateDefaultTheme();
+        if (alternate != null && NbfxTheme.colorScheme(alternate) == scheme) {
+            return alternate;
+        }
+        return policy.defaultTheme();
     }
 
     private void detachWindows() {
@@ -172,7 +246,9 @@ public final class DefaultThemeManager implements ThemeManager {
                         + String.join(", ", AccentSchemes.schemes()) + ")");
             }
         }
-        if (policy.mode() != ThemeMode.SYSTEM) {
+        String defaultScheme = NbfxTheme.colorScheme(policy.defaultTheme()) == ColorScheme.DARK
+                ? "DARK" : "LIGHT";
+        if (policy.mode() != ThemeMode.SYSTEM && policy.mode() != null) {
             ThemeMode themeMode = NbfxTheme.colorScheme(policy.defaultTheme()) == ColorScheme.DARK
                     ? ThemeMode.DARK : ThemeMode.LIGHT;
             if (themeMode != policy.mode()) {
@@ -181,11 +257,28 @@ public final class DefaultThemeManager implements ThemeManager {
                         + "' selects " + policy.mode() + " mode");
             }
         }
+        String alternate = policy.alternateDefaultTheme();
+        if (alternate != null) {
+            if (!themes.contains(alternate)) {
+                throw new IllegalArgumentException("Unknown alternate default theme '" + alternate
+                        + "' in theme policy '" + policy.id() + "' (available: "
+                        + String.join(", ", themes) + ")");
+            }
+            String alternateScheme = NbfxTheme.colorScheme(alternate) == ColorScheme.DARK
+                    ? "DARK" : "LIGHT";
+            if (defaultScheme.equals(alternateScheme)) {
+                throw new IllegalArgumentException("Alternate default theme '" + alternate
+                        + "' has " + alternateScheme + " color scheme but policy '"
+                        + policy.id() + "' default theme '" + policy.defaultTheme()
+                        + "' also has " + defaultScheme);
+            }
+        }
         String selectedTheme = NbfxTheme.selectedTheme();
         boolean keepTheme = policy.userSelectable()
                 && NbfxTheme.hasUserSelectedTheme()
                 && themes.contains(selectedTheme);
-        String theme = keepTheme ? selectedTheme : policy.defaultTheme();
+        String theme = keepTheme ? selectedTheme
+                : policyDefaultForScheme(policy, schemeForMode(policy.mode()));
         boolean keepMode = policy.userSelectable() && NbfxTheme.hasUserSelectedMode();
         ThemeMode mode = keepMode ? NbfxTheme.mode() : policy.mode();
         String selectedAccent = AccentSchemes.id();
@@ -194,6 +287,8 @@ public final class DefaultThemeManager implements ThemeManager {
                 && allowedAccents.contains(selectedAccent);
         String accent = keepAccent ? selectedAccent : allowedAccents.getFirst();
         this.policy = policy;
+        unsubscribeScheme();
+        subscribeScheme();
         AccentSchemes.setId(accent);
         AccentSchemes.setUserSelected(keepAccent);
         NbfxTheme.selectTheme(theme, mode);
@@ -230,6 +325,14 @@ public final class DefaultThemeManager implements ThemeManager {
         Objects.requireNonNull(mode, "mode");
         requireUserSelectable("mode");
         NbfxTheme.setMode(mode);
+        ThemePolicy current = policy;
+        if (current != null && !NbfxTheme.hasUserSelectedTheme()) {
+            String desired = policyDefaultForScheme(current, schemeForMode(mode));
+            if (desired != null && !desired.equals(NbfxTheme.selectedTheme())) {
+                NbfxTheme.selectTheme(desired, mode);
+                NbfxTheme.setUserSelections(false, true);
+            }
+        }
         refresh();
     }
 

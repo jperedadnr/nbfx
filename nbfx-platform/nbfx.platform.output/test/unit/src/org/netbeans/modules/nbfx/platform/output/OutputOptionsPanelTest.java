@@ -22,6 +22,7 @@ import java.util.prefs.Preferences;
 import org.openide.util.NbPreferences;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -109,11 +110,13 @@ public class OutputOptionsPanelTest {
             assertEquals("100", panel.linesSpinner().getEditor().getText());
             assertEquals("Not a number of lines", panel.linesNoteText());
             panel.linesSpinner().getEditor().setText("99999999999");
-            assertEquals("At most 1,000,000 lines are kept", panel.linesNoteText());
+            // The number is written as the language of the user writes it: 1,000,000 in one, 1.000.000 in another.
+            String most = "At most " + NumberFormat.getInstance().format(OutputSettings.MAX_LINE_LIMIT) + " lines are kept";
+            assertEquals(most, panel.linesNoteText());
             panel.apply();
             assertEquals("more than an int holds is still more than the most", OutputSettings.MAX_LINE_LIMIT, settings.lineLimitProperty().get());
             panel.linesSpinner().getEditor().setText("9".repeat(40));
-            assertEquals("more than a long holds, too", "At most 1,000,000 lines are kept", panel.linesNoteText());
+            assertEquals("more than a long holds, too", most, panel.linesNoteText());
             panel.linesSpinner().getEditor().setText("-" + "9".repeat(40));
             assertEquals("At least 100 lines are kept", panel.linesNoteText());
             panel.linesSpinner().getEditor().setText("2,000");

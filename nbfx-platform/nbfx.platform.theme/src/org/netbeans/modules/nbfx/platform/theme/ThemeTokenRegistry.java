@@ -28,6 +28,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.layer.LayerPaths;
 import org.netbeans.api.nbfx.theme.ThemeTokenProvider;
+import org.netbeans.modules.nbfx.platform.theme.impl.DefaultThemeTokens;
 import org.openide.filesystems.FileAttributeEvent;
 import org.openide.filesystems.FileChangeAdapter;
 import org.openide.filesystems.FileChangeListener;
@@ -217,5 +218,6 @@ public final class ThemeTokenRegistry {
         synchronized (LOCK) {
             cache = null;
         }
+        DefaultThemeTokens.invalidateAll();
     }
 }

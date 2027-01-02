@@ -19,16 +19,24 @@
 package org.netbeans.modules.nbfx.ide.debug;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-import java.io.PipedReader;
-import java.io.PipedWriter;
-import java.io.StringReader;
+import static org.junit.Assume.assumeTrue;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
+import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
+import org.netbeans.api.nbfx.execution.ExecutionHandle;
+import org.netbeans.api.nbfx.execution.ExecutionService;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
+import org.openide.util.Lookup;
 
-/** What a debuggee writes reaches its console through a writer of the console: as it is written. */
+/** What a debuggee writes after the lines of its agent reaches its console, through a writer of the console. */
 public class DebugOutputTest {
 
     private static final class Console implements ConsolePanel {
@@ -78,48 +86,88 @@ public class DebugOutputTest {
         }
     }
 
+    private static final String LISTENING = "Listening for transport dt_socket at address: 50505\n";
+
     @Test
-    public void theOutputOfTheDebuggeeIsInItsConsoleAsItIsWritten() throws Exception {
+    public void theLinesOfTheAgentGiveThePortAndWhatComesAfterIsInTheConsole() throws Exception {
         Console console = new Console();
-        PipedWriter debuggee = new PipedWriter();
-        PipedReader output = new PipedReader(debuggee);
-        Thread pump = new Thread(() -> DebugSession.pump(output, console), "test-pump");
-        pump.setDaemon(true);
-        pump.start();
+        DebuggeeOutput output = new DebuggeeOutput(console);
+        output.output("Picked up JAVA_TOOL_OPTIONS: address: none\n");
+        // The start of the line, which came apart from its rest.
+        output.output("Listening for transport dt_socket ");
+        output.output("at address: 127.0.0.1:50505\n");
+        assertEquals(50505, output.awaitPort());
+        assertEquals("the lines of the agent are not shown", "", console.text());
 
-        debuggee.write("Hello\r\nName: ");
-        debuggee.flush();
+        output.output("Hello\n");
         // A line that is not ended is there: the debuggee waits for its answer after it.
-        assertTrue(console.text(), console.awaitText("Hello\nName: "));
-        debuggee.write("Duke\n");
-        debuggee.close();
-        pump.join(TimeUnit.SECONDS.toMillis(20));
-        assertEquals("Hello\nName: Duke\n", console.text());
+        output.output("Name: ");
+        assertEquals("Hello\nName: ", console.text());
+        output.output("Duke\n");
+        // A line that looks like the agent's is the program's now.
+        output.output(LISTENING);
+        output.ended();
+        assertEquals("Hello\nName: Duke\n" + LISTENING, console.text());
+        assertEquals(50505, output.awaitPort());
+    }
 
-        // A carriage return alone ends a line, also the one the output ends with, and where
-        // what is read is cut between it and its line feed there is one line break.
-        Console progress = new Console();
-        DebugSession.pump(new StringReader("10%\r20%\r\n30%\r"), progress);
-        assertEquals("10%\n20%\n30%\n", progress.text());
-        Console cut = new Console();
-        java.util.Iterator<String> pieces = java.util.List.of("a\r", "\nb\r", "c").iterator();
-        DebugSession.pump(new java.io.Reader() {
-            @Override
-            public int read(char[] chars, int offset, int length) {
-                if (!pieces.hasNext()) {
-                    return -1;
-                }
-                String piece = pieces.next();
-                piece.getChars(0, piece.length(), chars, offset);
-                return piece.length();
-            }
+    @Test
+    public void aDebuggeeThatEndsWithoutListeningDidNotStartAndSaysWhy() {
+        DebuggeeOutput output = new DebuggeeOutput(new Console());
+        output.output("Error: Could not find or load main class Missing\n");
+        output.ended();
+        IOException failure = assertThrows(IOException.class, output::awaitPort);
+        assertTrue(failure.getMessage(), failure.getMessage().contains("Could not find or load main class Missing"));
+    }
 
-            @Override
-            public void close() {
-            }
-        }, cut);
-        assertEquals("a\nb\nc", cut.text());
-        // With no console the output is read to its end all the same.
-        DebugSession.pump(new StringReader("nobody reads this\n"), null);
+    @Test
+    public void withNoConsoleTheOutputIsTakenAllTheSame() throws Exception {
+        DebuggeeOutput output = new DebuggeeOutput(null);
+        output.output(LISTENING);
+        output.output("nobody reads this\n");
+        assertEquals(50505, output.awaitPort());
+    }
+
+    /** Through the execution service, as a session starts its debuggee: errors with the output, a lone carriage return a line end. */
+    @Test
+    public void theOutputOfAProcessReachesTheConsoleThroughTheService() throws Exception {
+        assumeTrue("needs sh", new File("/bin/sh").canExecute());
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        assertNotNull("the platform provides the execution service", execution);
+        Console console = new Console();
+        DebuggeeOutput output = new DebuggeeOutput(console);
+        ExecutionHandle process = execution.start(ExecutionDescriptor.of(List.of("/bin/sh", "-c",
+                "echo '" + LISTENING.trim() + "'; printf '10%%\\r20%%\\r\\n'; echo oops >&2; printf 'Name: '; read name; echo \"Hello $name\""),
+                Path.of(System.getProperty("java.io.tmpdir"))).withErrorsMerged(true), output);
+        process.onExit(exit -> output.ended());
+        assertEquals(50505, output.awaitPort());
+        assertTrue(console.text(), console.awaitText("10%\n20%\noops\nName: "));
+        process.write("Duke\n");
+        assertEquals(0, process.waitFor());
+        assertEquals("10%\n20%\noops\nName: Hello Duke\n", console.text());
+    }
+
+    /** A real JVM with the debug agent, started as a session starts it: it says where it listens, and waits there. */
+    @Test
+    public void aJvmWithTheDebugAgentSaysWhereItListens() throws Exception {
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        assertNotNull("the platform provides the execution service", execution);
+        Console console = new Console();
+        DebuggeeOutput output = new DebuggeeOutput(console);
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        ExecutionHandle process = execution.start(ExecutionDescriptor.of(List.of(java,
+                "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:0", "-version"),
+                Path.of(System.getProperty("java.io.tmpdir"))).withErrorsMerged(true), output);
+        process.onExit(exit -> output.ended());
+        try {
+            int port = output.awaitPort();
+            assertTrue("a port: " + port, port > 0 && port < 65536);
+            // Suspended until a debugger attaches: it runs, and has written nothing of its own.
+            assertTrue(process.isRunning());
+            assertEquals("", console.text());
+        } finally {
+            process.stop();
+        }
+        process.waitFor();
     }
 }

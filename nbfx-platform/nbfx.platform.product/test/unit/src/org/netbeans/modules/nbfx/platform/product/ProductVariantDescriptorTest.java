@@ -343,7 +343,8 @@ public class ProductVariantDescriptorTest {
             assertEquals(0, ProductDescriptorTool.run(new String[]{
                 "plan", descriptor.toString(), "--variant", variant},
                     new PrintStream(out), new PrintStream(err)));
-            String plan = out.toString(StandardCharsets.UTF_8);
+            // The lines end as the lines of the machine do.
+            String plan = out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
             assertTrue(plan, plan.contains("family=notes-family\n"));
             assertTrue(plan, plan.contains("variant=" + variant + "\n"));
             assertTrue(plan, plan.contains("clusters=nb.cluster."));
@@ -353,7 +354,7 @@ public class ProductVariantDescriptorTest {
         assertEquals(0, ProductDescriptorTool.run(new String[]{
             "plan", descriptor.toString(), "--variant", "pro"},
                 new PrintStream(out), new PrintStream(err)));
-        String proPlan = out.toString(StandardCharsets.UTF_8);
+        String proPlan = out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
         assertTrue(proPlan, proPlan.contains("variant.name=Notes Pro\n"));
         assertTrue(proPlan, proPlan.contains("product.version=1.1.0\n"));
         assertTrue(proPlan, proPlan.contains("kits=org.example.notes.kit\n"));
@@ -478,12 +479,13 @@ public class ProductVariantDescriptorTest {
         }
     }
 
-    private static String classpath() {
+    private static String classpath() throws java.net.URISyntaxException {
         List<String> entries = new ArrayList<>();
         for (Class<?> type : List.of(Product.class, ResourceRef.class, ServiceProvider.class)) {
             URL location = type.getProtectionDomain().getCodeSource().getLocation();
             assertNotNull("no code source for " + type, location);
-            entries.add(Path.of(location.getPath()).toString());
+            // As a URI: the path of the URL is no path of a disk with drives, nor one with a blank in it.
+            entries.add(Path.of(location.toURI()).toString());
         }
         String current = System.getProperty("java.class.path");
         if (current != null && !current.isBlank()) {

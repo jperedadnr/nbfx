@@ -42,7 +42,10 @@
       module implements and discovers the active theme manager, themes and token resources. The
       build-time <code>@ThemeTokenRegistration</code> annotation processor lives with its
       annotation here, so consumers depending only on <code>api.theme</code> generate their
-      <code>NbFx/ThemeTokens</code> layer entries.</p>
+      <code>NbFx/ThemeTokens</code> layer entries; the <code>@ThemeRegistration</code> processor
+      likewise generates concrete theme layer entries. <code>HostTheme.themeProperty()</code>
+      carries live host theme changes, and <code>ThemePolicy</code> can pair a light and dark
+      default theme for <code>SYSTEM</code> and explicit mode selection.</p>
     <api name="org.netbeans.api.nbfx.theme" group="java" type="export" category="devel"
          url="@TOP@/org/netbeans/api/nbfx/theme/package-summary.html">
       Theme metadata, typed tokens, theme scopes, host theme, manager and policy contracts. This
@@ -54,13 +57,15 @@
     <p><ul><li>Select a theme, color mode and accent scheme through a live ThemeManager.</li>
       <li>Read typed tokens (colors, lengths, numbers, fonts) for Canvas/3D/HUD content.</li>
       <li>Apply a theme to a subtree through ThemeScope without mutating the host scene.</li>
-      <li>Let embedded content discover a host-owned theme via HostTheme.</li>
-      <li>Resolve one product ThemePolicy by id and register CSS token defaults or concrete themes.</li></ul></p>
+      <li>Let embedded content discover and follow a host-owned live theme via HostTheme.</li>
+      <li>Resolve one product ThemePolicy by id (optionally pairing light/dark defaults) and
+      register CSS token defaults or concrete themes.</li></ul></p>
   </answer>
 
   <answer id="arch-quality">
-    <p>Unit tests cover typed token parsing and defensiveness, theme and policy validation, token
-      provider registration and exactly-one policy resolution.</p>
+    <p>Unit tests cover typed token parsing and defensiveness, theme and policy validation
+      including paired defaults, token provider and theme registration, validator parity and
+      exactly-one policy resolution.</p>
   </answer>
 
   <answer id="dep-jrejdk">
@@ -99,11 +104,14 @@
 
   <answer id="exec-threading">
     <p>Values are immutable. <code>ThemeManager</code> methods that touch scenes, windows or parents
-      run on the JavaFX Application Thread; token and policy values have no thread affinity.</p>
+      run on the JavaFX Application Thread, and <code>HostTheme.themeProperty()</code> changes are
+      applied on it; token and policy values have no thread affinity.</p>
   </answer>
 
   <answer id="perf-startup">
-    <p>The API initializes no theme state at startup; the manager resolves state when looked up.</p>
+    <p>The API initializes no theme state at startup; the manager resolves state when looked up.
+      The implementation caches parsed token snapshots in the background and invalidates them on
+      theme/token registration or user-theme changes.</p>
   </answer>
 
   <answer id="perf-exit">

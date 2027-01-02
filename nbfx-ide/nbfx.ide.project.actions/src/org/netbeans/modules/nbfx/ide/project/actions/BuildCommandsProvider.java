@@ -38,6 +38,11 @@ import org.openide.util.lookup.ServiceProvider;
 @ServiceProvider(service = CommandsProvider.class)
 public final class BuildCommandsProvider implements CommandsProvider {
 
+    /** Runs the selected project in a terminal, wherever the user has their programs. */
+    static final String RUN_IN_TERMINAL = "runInTerminal";
+    /** Runs the selected project in the Output window, wherever the user has their programs. */
+    static final String RUN_IN_OUTPUT = "runInOutput";
+
     @Override
     public Collection<Command> createCommands() {
         return List.of(
@@ -51,6 +56,10 @@ public final class BuildCommandsProvider implements CommandsProvider {
                         BuildCommands.TEST),
                 new BuildCommand(IdeActionIds.RUN, message("BuildCommand.run"),
                         BuildCommands.RUN),
+                new BuildCommand(RUN_IN_TERMINAL, message("BuildCommand.runInTerminal"),
+                        BuildCommands.RUN, true),
+                new BuildCommand(RUN_IN_OUTPUT, message("BuildCommand.runInOutput"),
+                        BuildCommands.RUN, false),
                 new BuildCommand(IdeActionIds.JAVADOC, message("BuildCommand.javadoc"),
                         BuildCommands.JAVADOC));
     }

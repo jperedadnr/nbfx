@@ -1,5 +1,5 @@
 Manifest-Version: 1.0
 OpenIDE-Module: org.netbeans.modules.nbfx.api.theme
 OpenIDE-Module-Localizing-Bundle: org/netbeans/api/nbfx/theme/Bundle.properties
-OpenIDE-Module-Specification-Version: 1.4
+OpenIDE-Module-Specification-Version: 1.5
 OpenIDE-Module-Java-Dependencies: Java > 25

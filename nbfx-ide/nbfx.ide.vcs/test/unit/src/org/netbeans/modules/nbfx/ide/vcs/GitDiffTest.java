@@ -176,8 +176,9 @@ public class GitDiffTest {
         try {
             java.nio.file.Files.createDirectory(root.resolve(".git"));
             java.nio.file.Files.createDirectory(root.resolve("src"));
-            // A deleted file, and a name with a line break in it: the path is the rest of the state.
-            Path gone = root.resolve("src").resolve("two\nlines.txt");
+            // A deleted file, and a name with a line break in it, where a file can have one: the path is the rest
+            // of the state.
+            Path gone = root.resolve("src").resolve(GitRefsTest.canBeNamed("two\nlines.txt") ? "two\nlines.txt" : "two lines.txt");
             assertNotNull(GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_INDEX, true, gone)));
             assertNotNull(GitDiff.read(GitDiff.state(VcsCompareMode.INDEX_VS_WORKING_TREE, false, root.resolve("src"))));
             GitDiff.Saved at = GitDiff.read(GitDiff.state(VcsCompareMode.HEAD_VS_WORKING_TREE, false, root, "src/App.java"));

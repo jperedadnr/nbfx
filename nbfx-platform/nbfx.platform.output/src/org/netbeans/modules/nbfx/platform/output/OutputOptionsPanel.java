@@ -32,6 +32,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.Tooltip;
@@ -40,6 +41,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
+import org.netbeans.api.nbfx.options.OptionsDisplayer;
 import org.netbeans.api.nbfx.options.OptionsPanelController;
 import org.netbeans.api.nbfx.options.OptionsRegistration;
 import org.openide.util.NbBundle;
@@ -56,6 +58,9 @@ import org.openide.util.NbBundle;
  */
 @OptionsRegistration(id = OutputOptionsPanel.ID, categoryName = "Output", position = 30)
 public final class OutputOptionsPanel implements OptionsPanelController {
+
+    /** The id of the page of the terminals in the Options window, where the place of a program run is set. */
+    private static final String TERMINAL_PAGE = "terminal";
 
     /** The panel id, referenced by {@code @OptionsRegistration} and by Settings... in the menu of a console. */
     public static final String ID = "output";
@@ -175,7 +180,18 @@ public final class OutputOptionsPanel implements OptionsPanelController {
         grid.add(themeColours, 1, row++);
         Label note = new Label(message("Options.colours.note"));
         note.setWrapText(true);
-        grid.add(note, 0, row, 4, 1);
+        grid.add(note, 0, row++, 4, 1);
+        // Where a program runs is a setting of the terminals: this page says where it is.
+        Hyperlink programs = new Hyperlink(message("Options.programs"));
+        programs.setTooltip(new Tooltip(message("Options.programs.tooltip")));
+        programs.setOnAction(e -> {
+            OptionsDisplayer options = OptionsDisplayer.getDefault();
+            if (options != null) {
+                options.open(TERMINAL_PAGE);
+            }
+        });
+        programs.setPadding(new Insets(8, 0, 0, 0));
+        grid.add(programs, 0, row, 4, 1);
 
         // The theme is the window's: its colours can be read once the page is in one.
         grid.sceneProperty().subscribe(scene -> {
