@@ -27,8 +27,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javafx.application.Platform;
 import org.netbeans.api.nbfx.layer.LayerPaths;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.modules.nbfx.platform.theme.impl.DefaultThemeTokens;
 import org.openide.filesystems.FileAttributeEvent;
 import org.openide.filesystems.FileChangeAdapter;
 import org.openide.filesystems.FileEvent;
@@ -304,6 +306,32 @@ public final class ThemeRegistry {
         synchronized (LOCK) {
             cache = null;
             generation++;
+        }
+        DefaultThemeTokens.invalidateAll();
+        notifyRegistrationChanged();
+    }
+
+    /**
+     * Reapplies the active theme so scenes drop rows of a registration that disappeared (or pick
+     * up a newly registered one), on the FX thread when the toolkit is running.
+     */
+    private static void notifyRegistrationChanged() {
+        try {
+            if (Platform.isFxApplicationThread()) {
+                reapplyTheme();
+            } else {
+                Platform.runLater(ThemeRegistry::reapplyTheme);
+            }
+        } catch (RuntimeException ex) {
+            LOG.log(Level.FINE, "Theme registration changed without a running JavaFX toolkit", ex);
+        }
+    }
+
+    private static void reapplyTheme() {
+        try {
+            NbfxTheme.reapply();
+        } catch (RuntimeException | LinkageError | AssertionError ex) {
+            LOG.log(Level.WARNING, "Cannot reapply theme after a registration change", ex);
         }
     }
 }

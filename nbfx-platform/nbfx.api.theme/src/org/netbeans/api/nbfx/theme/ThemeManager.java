@@ -84,10 +84,13 @@ public interface ThemeManager {
      * limited to the policy's shipped accents (an empty list exposes only {@code default}); theme
      * selection exposes all available themes unless fixed. A concrete {@code LIGHT}/{@code DARK}
      * mode requires a {@code defaultTheme} whose color scheme matches it; with {@code SYSTEM} the
-     * OS selects light/dark and {@code defaultTheme} is used when its scheme matches the OS
-     * (otherwise the matching brand palette is used). Validation completes before any state
-     * changes. Must run on the JavaFX Application Thread. Standalone application roots call this;
-     * embedded shells let the host own the theme.
+     * OS selects light/dark and the matching {@code defaultTheme} or
+     * {@link ThemePolicy#alternateDefaultTheme()} is used, falling back to the matching brand
+     * palette when neither matches. The manager follows live OS scheme changes for a
+     * policy-seeded theme until the user explicitly chooses a theme; changing to a concrete or
+     * {@code SYSTEM} mode likewise picks the policy default for that scheme. Validation completes
+     * before any state changes. Must run on the JavaFX Application Thread. Standalone application
+     * roots call this; embedded shells let the host own the theme.
      *
      * @param policy the product theme policy; never {@code null}
      * @throws IllegalArgumentException when the default theme or a shipped accent is unknown or

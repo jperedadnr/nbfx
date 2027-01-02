@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<?xml-stylesheet type="text/xml" href="../../nbbuild/javadoctools/apichanges.xsl"?>
+<!DOCTYPE apichanges PUBLIC "-//NetBeans//DTD API changes list 1.0//EN" "../../nbbuild/javadoctools/apichanges.dtd">
+<apichanges>
+    <apidefs>
+        <apidef name="netbeansfx_execution">NetBeansFX Execution API</apidef>
+    </apidefs>
+    <changes>
+        <change id="execution.pty">
+            <api name="netbeansfx_execution"/>
+            <summary>A process can be started on a pseudo-terminal, and its terminal resized.</summary>
+            <version major="1" minor="1"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ExecutionDescriptor.withPty(int, int)</code>, with
+                <code>withoutPty()</code>, <code>isPty()</code>, <code>ptyColumns()</code> and
+                <code>ptyRows()</code>: the process runs on a pseudo-terminal of that size, as a
+                program started in a terminal does, and finds <code>xterm-256color</code> in
+                <code>TERM</code> unless the descriptor sets it. Its output is given to the
+                <code>ExecutionOutput</code> as it is written, not a line at a time, and what
+                <code>ExecutionHandle.write</code> is given is typed at the terminal;
+                <code>closeInput()</code> types the end of the input.
+                <code>ExecutionHandle.resize(int, int)</code>, a default method doing nothing,
+                tells the process the new size of its terminal.
+                <code>ExecutionService.isPtySupported()</code>, a default method answering no,
+                says whether the service has pseudo-terminals: <code>start</code> fails for
+                such a descriptor where it has none. A descriptor with a pseudo-terminal has
+                its errors merged.
+            </description>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionDescriptor"/>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionHandle"/>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionService"/>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionOutput"/>
+        </change>
+        <change id="execution.initial">
+            <api name="netbeansfx_execution"/>
+            <summary>The execution contract: processes started, read, written to and stopped through a service.</summary>
+            <version major="1" minor="0"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ExecutionService</code>, found in the global Lookup, which starts the
+                process of an <code>ExecutionDescriptor</code> - command line, working
+                directory, environment, errors apart or merged - and gives what it writes, a
+                line at a time, to an <code>ExecutionOutput</code>. The
+                <code>ExecutionHandle</code> it returns writes to the standard input of the
+                process, closes it, stops the process with the processes it started, waits for
+                its end and tells it to listeners. Processes run on pipes; a pseudo-terminal is
+                not part of the contract yet.
+            </description>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionService"/>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionDescriptor"/>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionOutput"/>
+            <class package="org.netbeans.api.nbfx.execution" name="ExecutionHandle"/>
+        </change>
+    </changes>
+    <htmlcontents>
+        <head>
+            <title>Change History for the NetBeansFX Execution API</title>
+        </head>
+        <body>
+            <p class="overviewlink"><a href="overview-summary.html">Overview</a></p>
+            <h1>Introduction</h1>
+            <p>This document lists changes made to the <a href="@TOP@">NetBeansFX Execution API</a>.</p>
+            <hr/><standard-changelists module-code-name="org.netbeans.modules.nbfx.api.execution"/>
+            <hr/><p>@FOOTER@</p>
+        </body>
+    </htmlcontents>
+</apichanges>

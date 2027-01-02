@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.ide.build;
 
 import org.netbeans.api.nbfx.progress.Progress;
+import org.netbeans.api.nbfx.terminal.TerminalRun;
+import org.netbeans.api.nbfx.terminal.TerminalService;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
@@ -106,6 +108,55 @@ public final class BuildRunner {
     }
 
     public static void run(Path dir, String command, String consoleName) {
+        run(dir, command, consoleName, dir != null && BuildCommands.RUN.equals(command) && runsInTerminal(dir));
+    }
+
+    /**
+     * Whether the Run of the project in {@code dir} can run in a terminal of the application:
+     * there are terminals on this system, and the project type runs it as processes. Its tool
+     * run inside the IDE has no terminal to run on.
+     *
+     * @since 1.2
+     */
+    public static boolean canRunInTerminal(Path dir) {
+        if (dir == null) {
+            return false;
+        }
+        TerminalService terminals = Lookup.getDefault().lookup(TerminalService.class);
+        if (terminals == null || !terminals.isSupported()) {
+            return false;
+        }
+        BuildActionProvider provider = BuildActions.providerFor(dir);
+        try {
+            return provider == null || provider.runsAsProcesses(BuildCommands.RUN);
+        } catch (RuntimeException | LinkageError ex) {
+            LOG.log(Level.WARNING, "No answer from " + provider.getClass().getName(), ex);
+            return false;
+        }
+    }
+
+    /**
+     * Whether the Run of the project in {@code dir} runs in a terminal when nothing says where:
+     * it {@linkplain #canRunInTerminal can}, and the user has their programs there and not in
+     * the Output window.
+     *
+     * @since 1.2
+     */
+    public static boolean runsInTerminal(Path dir) {
+        TerminalService terminals = Lookup.getDefault().lookup(TerminalService.class);
+        return terminals != null && terminals.runsPrograms() && canRunInTerminal(dir);
+    }
+
+    /**
+     * Runs {@code command} as {@link #run(Path, String, String)} does, in the place told and not
+     * the one the user has their programs in: with {@code terminal}, a Run that
+     * {@linkplain #canRunInTerminal can} runs in a terminal of the application; without, or for
+     * any other command, in the Output window. Running it again - from its console, or with
+     * Enter in its terminal - runs it in the same place.
+     *
+     * @since 1.2
+     */
+    public static void run(Path dir, String command, String consoleName, boolean terminal) {
         if (dir == null) {
             return;
         }
@@ -114,12 +165,15 @@ public final class BuildRunner {
             LOG.warning("No OutputConsole service; build output cannot be shown");
             return;
         }
+        BuildActionProvider provider = BuildActions.providerFor(dir);
+        if (terminal && runInTerminal(dir, command, consoleName, provider)) {
+            return;
+        }
         ConsolePanel console = output.console(consoleId(dir, consoleName), consoleName);
         console.clear();
         console.show();
-        BuildActionProvider provider = BuildActions.providerFor(dir);
         // Re-run asks for the project's build action again: it holds the folder and the command only.
-        Object build = Reruns.set(console, dir, () -> run(dir, command, consoleName), settings(provider, dir));
+        Object build = Reruns.set(console, dir, () -> run(dir, command, consoleName, false), settings(provider, dir));
         offerArguments(console, build, dir, consoleName, command, tool(dir, provider),
                 () -> arguments(dir, command, provider));
 
@@ -140,6 +194,94 @@ public final class BuildRunner {
             }
         }
         runCli(dir, consoleName, console, progress, provider, () -> processes(dir, command, provider));
+    }
+
+    /**
+     * Runs the Run of a project in a terminal of the application, where the program reads what
+     * is typed and draws as at a command line - the Output window stays the home of builds.
+     * Only what runs as processes can: a project type that runs its tool inside the IDE keeps
+     * the Output window, and so does every run where the application has no terminal.
+     *
+     * @return whether the run was started there
+     */
+    private static boolean runInTerminal(Path dir, String command, String consoleName, BuildActionProvider provider) {
+        if (!BuildCommands.RUN.equals(command)) {
+            return false;
+        }
+        boolean processes;
+        try {
+            processes = provider == null || provider.runsAsProcesses(command);
+        } catch (RuntimeException | LinkageError ex) {
+            LOG.log(Level.WARNING, "No answer from " + provider.getClass().getName(), ex);
+            return false;
+        }
+        TerminalService terminals = processes ? Lookup.getDefault().lookup(TerminalService.class) : null;
+        TerminalRun terminal = terminals == null ? null
+                : terminals.run(consoleId(dir, consoleName), consoleName, () -> run(dir, command, consoleName, true));
+        if (terminal == null) {
+            return false;
+        }
+        TerminalOutput output = new TerminalOutput(terminal);
+        Progress progress = Lookup.getDefault().lookup(Progress.class);
+        LOG.info(() -> "Run in " + dir + " in a terminal via "
+                + (provider == null ? "CLI" : provider.getClass().getName()));
+        if (provider != null) {
+            try {
+                if (provider.start(dir, command, output, terminalProgress(progress, output)) != null) {
+                    return true;
+                }
+            } catch (Throwable t) {
+                LOG.log(Level.WARNING, "The project type did not start the run; falling back to CLI", t);
+                output.append("\n[failed: " + t + "]\n", BuildOutput.Kind.ERROR);
+            }
+        }
+        ProcessRunner.Control control = new ProcessRunner.Control();
+        Progress.Handle handle = progress == null ? null : progress.start(consoleName, control::stop);
+        ProcessRunner.run(() -> processes(dir, command, provider), output, text -> BuildOutput.Kind.NORMAL, control, () -> {
+            output.finish();
+            if (handle != null) {
+                handle.finish();
+            }
+        });
+        return true;
+    }
+
+    /**
+     * The progress of a run in a terminal: it can be cancelled from the status bar from its
+     * first report to its finish, which also finishes the run in the terminal. What is typed
+     * goes to the process through the terminal, and not through the input of the run.
+     */
+    private static BuildProgress terminalProgress(Progress progress, TerminalOutput output) {
+        return new BuildProgress() {
+            private Progress.Handle handle;
+            private boolean started;
+
+            @Override
+            public synchronized void start(String displayName, Runnable cancel) {
+                if (started) {
+                    if (handle != null) {
+                        handle.setMessage(displayName);
+                    }
+                    return;
+                }
+                started = true;
+                if (progress != null) {
+                    handle = progress.start(displayName, cancel);
+                }
+            }
+
+            @Override
+            public synchronized void finish() {
+                if (started) {
+                    started = false;
+                    output.finish();
+                }
+                if (handle != null) {
+                    handle.finish();
+                    handle = null;
+                }
+            }
+        };
     }
 
     /**

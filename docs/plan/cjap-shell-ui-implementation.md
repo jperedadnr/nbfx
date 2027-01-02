@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.1 `NodeModel`/`ChildrenModel`/`ChildFactory`/`ExplorerContext` + simple headless implementations, `api.views` 1.14 `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy theme call-site migration, product theme-policy wiring and `@ThemeRegistration` landed; `NbfxTheme` internal behind the manager) | main/detached/dialog/popup live matrix, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` 1.5 module/contracts including observable `HostTheme` scopes and paired policy defaults, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, live embedded root/window/dialog/popup scopes, background token cache + user-theme invalidation, immediate `@ThemeRegistration` recovery, legacy theme call-site migration and product theme-policy wiring landed; `NbfxTheme` internal behind the manager) | `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -88,8 +88,14 @@ startup; shipped accents constrain menus, fixed policies disable choices, policy
 updatable across releases and explicit user choices survive; mismatched concrete defaultTheme/mode pairs
 are rejected, SYSTEM uses a matching-scheme default theme, and dispose clears policy);
 `@ThemeRegistration` declarations are processed into `NbFx/Themes/<id>`, resolved through `ThemeRegistry`,
-and participate in discovery, modes, tokens, live application, scopes and policies. Remaining CJAP-3 work
-is the live matrix and `platform.design`. The PR #308
+and participate in discovery, modes, tokens, live application, scopes and policies. The theme runtime
+follow-ups add observability and lifecycle (`api.theme` 1.5: `HostTheme.themeProperty()` and paired
+`ThemePolicy` light/dark defaults with the 5-arg constructor retained), live host scopes for embedded
+root/custom/detached/dialog/popup surfaces (`HostThemeSupport` + `Docking` hook), background token
+loads and cache invalidation (`DefaultThemeTokens` + `WatchService` on the user theme folder),
+immediate active-theme reapply on `ThemeRegistry` invalidation, and a processor/runtime validator
+parity test; all tests and reference/ADR/plan figures are kept current. Remaining CJAP-3 work is
+`platform.design`. The PR #308
 docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
 `DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
 layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented area-less
@@ -739,8 +745,17 @@ cross-module duplicate ids are not detected at compile time and layer order deci
 unresolvable entries with warnings, and integrates registered themes into discovery, names, color
 schemes, token snapshots, resources, scenes, scopes and product policies with user overlays
 preserving registered metadata; applied scenes keep their prior theme URL so removing a selected
-registered theme cleans its stale sheet on reapply/switch. Remaining: main/detached/dialog/popup
-live test matrix and `platform.design`.
+registered theme cleans its stale sheet on reapply/switch. Registry invalidation now also clears
+token caches and reapplies the active theme on the FX thread (or defers when off it/has no toolkit),
+so removal recovery is immediate; `ThemeRegistrationParityTest` holds the processor and runtime
+validator copies to the same decisions. The runtime follow-up adds `api.theme` 1.5 observable
+`HostTheme.themeProperty()` (live embedded root, custom/detached windows, dialogs and owned popups
+through scopes, with hide/dispose cleanup) and optional paired light/dark `ThemePolicy` defaults
+(selected by effective scheme and followed on live OS changes until the user chooses a theme),
+`platform.theme` 1.4 background `CompletableFuture` token caching with user-theme `WatchService`
+invalidation, and tests for live scopes, token cache refresh, background loading, paired defaults
+and validator parity. The main/detached/dialog/popup live matrix is covered; remaining CJAP-3 work
+is `platform.design`.
 
 #### T6.2 — Default design system
 

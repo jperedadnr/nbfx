@@ -1021,13 +1021,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   before mutating the root, so a bad theme cannot leave a partially applied scope.
 - UX review: hosts publishing `HostTheme` get correctly themed stock controls and tokens inside the
   embedded root while keeping their own scene theme untouched; absent `HostTheme` remains neutral
-  and lets the host style the scene or returned stylesheets itself. The host theme is a snapshot;
-  live host-theme changes are a follow-up to the `HostTheme` contract (observable host theme).
-  Embedded custom/floating windows, shell dialogs and popups have their own scenes and are not
-  covered by the root scope yet; the reference documents that limit and applying host theme scopes
-  per window/popup is a follow-up in the theme live-matrix slice. `api.theme` is 1.1 with
-  `createScope(Parent, Theme)` documented as `@since 1.1` in `apichanges.xml`; dependents requiring
-  the explicit scope declare the 1.1 floor.
+  and lets the host style the scene or returned stylesheets itself. At this revision the host theme
+  was a snapshot and only the embedded root was scoped; section 42 adds observable
+  `HostTheme.themeProperty()` and live host-theme scopes for custom/floating windows, detached
+  stages, shell dialogs and popups. `api.theme` is 1.1 with `createScope(Parent, Theme)` documented
+  as `@since 1.1` in `apichanges.xml`; dependents requiring the explicit scope declare the 1.1
+  floor.
 ### 39. Review resolution: theme call-site migration and internalized runtime
 
 - `ThemeManager` separates application-wide installation from scene/dialog attachment:
@@ -1047,7 +1046,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
   Components no longer self-install the theme: applications using editor/output/dialog modules
   without the standalone shell must install a manager or provide a host scope, documented in the
   release notes and `apichanges.xml`. Optional popup components own separate scenes and are not
-  covered by the embedded root host scope yet (live-matrix follow-up).
+  covered by the embedded root host scope at this revision; section 42 adds embedded host-theme
+  popup scopes.
 - `platform.theme` 1.2 removes its implementation package from `<public-packages>`; consumers
   declare `api.theme` as their compile API dependency and keep `platform.theme` 1.2 as runtime
   implementation (the module's service and bundled resources). `NbfxTheme`, `ThemeTokenRegistry`
@@ -1073,9 +1073,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   the default theme's color scheme before changing policy or selection state; invalid policies fail
   with actionable `IllegalArgumentException` without mutating the active theme, accents or
   `policy()`. With `SYSTEM` the OS selects light/dark and the configured default theme is used when
-  its scheme matches the OS, otherwise the matching brand palette is used. `policy()` exposes the
-  active policy; `dispose()` clears it so a stopped standalone shell does not leak policy into a
-  later embedded or neutral shell in the same JVM.
+  its scheme matches the OS, otherwise the matching brand palette is used; section 42 adds an
+  optional paired `alternateDefaultTheme` and live OS-scheme following while the theme remains
+  policy-seeded. `policy()` exposes the active policy; `dispose()` clears it so a stopped
+  standalone shell does not leak policy into a later embedded or neutral shell in the same JVM.
 - Fresh profiles take `defaultTheme`, `mode` and the first shipped accent (an empty shipped-accent
   list exposes only `default`). Explicit user selections are preserved when `userSelectable` is
   true, while selections no longer allowed by the policy fall back to policy defaults. Policy
@@ -1135,7 +1136,9 @@ split/minimize/maximize/drop behavior and tests are preserved.
   registered theme cleans its sheet on the next reapply/switch even after the registry forgets
   it; `ThemeManager` selection/policies, `ThemeScope`, embedded host scopes and the View > Theme
   menu work unchanged. A user overlay with the same id in `nbfx-themes` replaces only the
-  stylesheet while registered mode/name remain authoritative.
+  stylesheet while registered mode/name remain authoritative. Section 42 makes registry
+  invalidation clear token caches and reapply immediately, and adds a parity test over the
+  processor and runtime validators.
 - UX review: invalid, missing or colliding registrations cannot break discovery, menu rendering or
   startup; blank display names derive readable labels; selecting a registered theme switches to
   its declared concrete mode; fixed product policies disable menu controls and reject mutations
@@ -1146,6 +1149,49 @@ split/minimize/maximize/drop behavior and tests are preserved.
   manager/token/scope/policy integration. `api.theme` is 1.4 with `@since 1.4` on the annotation
   types and an `apichanges.xml` entry; `api.layer` is 1.13 with `THEMES` (`@since 1.13`) documented;
   dependents requiring registered themes declare the 1.4/1.13 floors.
+
+
+### 42. Review resolution: theme runtime, live host scopes and token robustness
+
+- `HostTheme` adds a default `themeProperty()` observable (a constant property holding `theme()`
+  for existing snapshot hosts) and `api.theme` becomes 1.5 with the `@since 1.5` tag,
+  `apichanges.xml` entry and dependent floors raised to 1.5 in `platform.theme` and
+  `platform.shell`. `HostThemeSupport` in `platform.shell` tracks each registered scope, applies
+  the current host theme through the explicit `ThemeScope` factory, and on property changes
+  updates every live scope through `ThemeScope.setTheme`. `EmbeddedShell` registers its root and
+  installs the support into the active `DockRuntime`; custom windows, detached `NbfxTabPane`
+  stages and shell dialogs register through the `Docking` hook and release their scopes on
+  hide/dispose (reapplying on show). Popup windows are watched through `Window.getWindows()`
+  and scoped only when their owner window is an embedded shell window or their owner node lies
+  inside a shell-scoped root; hiding removes the popup scope. The host scene stylesheets and
+  properties remain untouched, and close/rollback releases all scopes and listeners.
+- Theme tokens are parsed and cached in a background `CompletableFuture` keyed by theme id,
+  accent scheme, dark flag and the current token stylesheet list; `DefaultTheme` prefetches and
+  reads the cache without loading CSS on the FX thread. A daemon `WatchService` on the user
+  `nbfx-themes` folder clears the cache when an overlay `.css` or sidecar `.properties` changes;
+  theme/token layer invalidation also clears derived token caches. `ThemeRegistry.invalidateAll()`
+  additionally reapplies the active theme (`NbfxTheme.reapply`) on the FX thread, deferring with
+  `Platform.runLater` when called off the FX thread and ignoring an absent toolkit, so a removed
+  selected registered theme loses its stale stylesheet immediately and a new registration enters
+  live scenes; the registration recovery test no longer calls `reapply()` manually.
+- `ThemePolicy` gains an optional `alternateDefaultTheme` record component for the opposite color
+  scheme while retaining the 5-argument constructor. `ThemeManager.configure` validates that an
+  alternate exists, differs from the default and has the opposite scheme before mutating state;
+  `SYSTEM` and explicit mode selection pick the policy default matching the effective scheme, and
+  while the user has not explicitly chosen a theme the manager follows live OS scheme changes
+  through the platform scheme property (with an internal test override shared by `NbfxTheme`).
+  Invalid policies remain no-mutation, fixed policies still enforce defaults, and legacy/current
+  explicit user theme choices are preserved.
+- `ThemeRegistrationSupport` documents that the `api.theme` processor retains its own validator
+  copy; `ThemeRegistrationParityTest` in `platform.theme` loads the processor validators and
+  asserts identical decisions for shared valid/invalid id, stylesheet-path and display-name
+  vectors (including nulls and control characters). Tests cover live host theme propagation to
+  root/custom/dialog/detached/popup scopes and their close/reopen lifecycle, edited user-theme
+  token invalidation through the watcher, background token loading/cache reuse, paired policy
+  defaults across OS scheme and mode changes without marking user choices, visible immediate
+  registered-theme recovery, and validator parity. Reference, implementation plan, PLAN rows,
+  `api.theme`/`platform.theme` `apichanges.xml` and figures are updated; `platform.theme` is 1.4
+  as the internal runtime and API snapshot top-level types are unchanged.
 
 
 ## Consequences

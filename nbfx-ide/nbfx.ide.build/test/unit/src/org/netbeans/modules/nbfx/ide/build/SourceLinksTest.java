@@ -133,6 +133,15 @@ public class SourceLinksTest {
         }
     }
 
+    /**
+     * The path of a file as a {@code file:} URI writes it: with its escapes and, on Windows, with a slash
+     * before the drive and slashes after it.
+     */
+    private static String inUri(Path file) {
+        String path = file.toUri().getRawPath();
+        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    }
+
     private void assertPlace(String line, String linked, Path file, int number, int column) {
         SourceLinks.Place place = SourceLinks.find(line, dir);
         assertNotNull(line, place);
@@ -155,27 +164,27 @@ public class SourceLinksTest {
         assertPlace("see file:" + foo + ":3\n", "file:" + foo + ":3", foo, 3, 0);
         assertPlace("profile:" + foo + ":3\n", foo + ":3", foo, 3, 0);
         // A URI is read as one: its escapes, and a host that is this machine.
-        String escaped = "file://" + spaced.toString().replace(" ", "%20");
+        String escaped = "file://" + inUri(spaced);
         assertPlace("w: " + escaped + ":1:2 unused\n", escaped + ":1:2", spaced, 1, 2);
-        assertPlace("see file://localhost" + foo + ":3\n", "file://localhost" + foo + ":3", foo, 3, 0);
-        assertPlace("see file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]\n",
-                "file://LOCALHOST" + spaced.toString().replace(" ", "%20") + ":[1,2]", spaced, 1, 2);
+        assertPlace("see file://localhost" + inUri(foo) + ":3\n", "file://localhost" + inUri(foo) + ":3", foo, 3, 0);
+        assertPlace("see file://LOCALHOST" + inUri(spaced) + ":[1,2]\n",
+                "file://LOCALHOST" + inUri(spaced) + ":[1,2]", spaced, 1, 2);
         assertNull("another host has no file here", SourceLinks.find("see file://elsewhere/no/such/Foo.java:3\n", dir));
         // Nor is its path taken for a file of this machine, as a URI or with a blank in it.
-        assertNull(SourceLinks.find("see file://elsewhere" + foo + ":3\n", dir));
-        assertNull(SourceLinks.find("see FILE://Elsewhere" + spaced + ":1\n", dir));
-        assertNull(SourceLinks.fileOf("file://elsewhere" + foo));
+        assertNull(SourceLinks.find("see file://elsewhere" + inUri(foo) + ":3\n", dir));
+        assertNull(SourceLinks.find("see FILE://Elsewhere" + inUri(spaced).replace("%20", " ") + ":1\n", dir));
+        assertNull(SourceLinks.fileOf("file://elsewhere" + inUri(foo)));
         // A path of this machine after the file of another is a link as any other.
         assertPlace("compare file://elsewhere/share/x with " + foo + ":3\n", foo + ":3", foo, 3, 0);
         assertPlace("compare file://elsewhere/share/x with file://" + foo + ":3\n", "file://" + foo + ":3", foo, 3, 0);
         assertPlace("compare file://elsewhere/share/x with " + spaced + ":1\n", spaced + ":1", spaced, 1, 0);
         // The scheme is written in either case.
-        assertPlace("see FILE://" + spaced.toString().replace(" ", "%20") + ":1\n",
-                "FILE://" + spaced.toString().replace(" ", "%20") + ":1", spaced, 1, 0);
-        assertPlace("see File://localhost" + foo + ":3\n", "File://localhost" + foo + ":3", foo, 3, 0);
+        assertPlace("see FILE://" + inUri(spaced) + ":1\n",
+                "FILE://" + inUri(spaced) + ":1", spaced, 1, 0);
+        assertPlace("see File://localhost" + inUri(foo) + ":3\n", "File://localhost" + inUri(foo) + ":3", foo, 3, 0);
         assertPlace("see File://" + spaced + ":1\n", "File://" + spaced + ":1", spaced, 1, 0);
-        assertEquals(spaced, SourceLinks.fileOf("file://" + spaced.toString().replace(" ", "%20")));
-        assertEquals(dir.resolve("caf\u00e9.java"), SourceLinks.fileOf("file://" + dir + "/caf%C3%A9.java"));
+        assertEquals(spaced, SourceLinks.fileOf("file://" + inUri(spaced)));
+        assertEquals(dir.resolve("caf\u00e9.java"), SourceLinks.fileOf("file://" + inUri(dir) + "/caf%C3%A9.java"));
         assertNull(SourceLinks.fileOf("http://localhost/Foo.java"));
         assertNull(SourceLinks.fileOf("file:not a uri"));
         // A path with spaces is found by the file being there.

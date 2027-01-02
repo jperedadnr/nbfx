@@ -125,6 +125,28 @@
             <class package="org.netbeans.api.nbfx.theme" name="ThemeRegistration"/>
             <class package="org.netbeans.api.nbfx.theme" name="ThemeRegistrations"/>
         </change>
+        <change id="theme.host-live-and-policy-pair">
+            <api name="netbeansfx_theme"/>
+            <summary>Observable live host themes and paired light/dark policy defaults.</summary>
+            <version major="1" minor="5"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>HostTheme.themeProperty()</code> (defaulting to a constant property
+                holding <code>theme()</code>) so an embedded shell can follow host theme changes
+                across its root, custom/detached windows, shell dialogs and popups without
+                touching host scene stylesheets or properties. Extends
+                <code>ThemePolicy</code> with an optional <code>alternateDefaultTheme</code> for
+                the opposite color scheme while preserving the five-argument constructor; the
+                theme manager selects the policy default matching the OS scheme or concrete mode
+                and follows live OS scheme changes until the user explicitly chooses a theme.
+                Mismatched or unknown alternate defaults fail validation without mutation.
+            </description>
+            <class package="org.netbeans.api.nbfx.theme" name="HostTheme"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemePolicy"/>
+            <class package="org.netbeans.api.nbfx.theme" name="ThemeManager"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Theme API</title></head>

@@ -58,6 +58,11 @@ final class ShellDialogSupport {
                         "ThemeManager service is required to theme shell dialogs");
             }
             manager.attach(pane);
+        } else {
+            HostThemeSupport support = Docking.hostThemeSupport();
+            if (support != null) {
+                support.attachDialogPane(pane);
+            }
         }
     }
 

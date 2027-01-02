@@ -156,6 +156,7 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     private static final String FLOATING_WINDOW = "nbfx.floatingWindow";
     private static final String CLOSING_WINDOW = "nbfx.closingWindow";
     private static final String CLOSE_CLEANUP_KEY = "nbfx.closeCleanup";
+    private static final String HOST_THEME_KEY = "nbfx.hostThemeRegistration";
     private static final String CLOSING_PANE = "nbfx.closingPane";
     /** Set while a hidden detached pane is populated, so restore does not publish it as active. */
     private static final String ACTIVATION_SUPPRESSED = "nbfx.activationSuppressed";
@@ -2462,7 +2463,9 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             }
         }
 
-        stage.setScene(new Scene(root, width, height));
+        Scene detachedScene = new Scene(root, width, height);
+        detachedScene.getStylesheets().add(STYLESHEET);
+        stage.setScene(detachedScene);
         // A hidden restored window is never laid out by the toolkit; size the stage itself so
         // capture and restore agree and a visible=false window keeps its geometry.
         stage.setWidth(width);
@@ -2486,6 +2489,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         stage.focusedProperty().subscribe(focused ->
                 newPane.pseudoClassStateChanged(DOCK_FOCUSED, focused));
         registerCloseOnLastTabRemoved(newPane, stage, scopedCommands, bars);
+        HostThemeSupport.Registration hostTheme = Docking.registerHostTheme(root, stage);
+        if (hostTheme != null) {
+            stage.getProperties().put(HOST_THEME_KEY, hostTheme);
+        }
         return stage;
     }
 
@@ -2823,6 +2830,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             boolean closing = Boolean.TRUE.equals(stage.getProperties().get(CLOSING_WINDOW));
             stage.getProperties().remove(CLOSING_WINDOW);
             if (!closing) {
+                Object hostTheme = stage.getProperties().remove(HOST_THEME_KEY);
+                if (hostTheme instanceof HostThemeSupport.Registration registration) {
+                    registration.close();
+                }
                 return;
             }
             boolean preserveContent = Boolean.TRUE.equals(
@@ -2860,6 +2871,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                     notifyActiveTabChanged();
                     notifyActivePaneChanged(restored);
                 }
+            }
+            Object hostTheme = stage.getProperties().remove(HOST_THEME_KEY);
+            if (hostTheme instanceof HostThemeSupport.Registration registration) {
+                registration.close();
             }
         };
         stage.getProperties().put(CLOSE_CLEANUP_KEY, cleanup);

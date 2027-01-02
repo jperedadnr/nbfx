@@ -30,12 +30,16 @@ import java.util.Set;
  *
  * @param id stable policy id
  * @param defaultTheme default theme id; for concrete {@code LIGHT}/{@code DARK} modes its color
- *        scheme must match the mode, while {@code SYSTEM} follows the OS and uses this theme when
- *        its scheme matches the OS
+ *        scheme must match the mode, while {@code SYSTEM} follows the OS and uses the default for
+ *        the OS color scheme
  * @param mode default mode ({@code SYSTEM}, {@code LIGHT} or {@code DARK})
  * @param userSelectable whether the user may change theme/mode/accent
  * @param shippedAccents ordered accent scheme ids shipped with the product; an empty list
  *        exposes only the {@code default} scheme
+ * @param alternateDefaultTheme optional default theme for the opposite color scheme, or
+ *        {@code null} when the product ships only one default; when present it must have the
+ *        opposite scheme from {@code defaultTheme}, and the matching one is chosen for
+ *        {@code SYSTEM} or an explicitly selected concrete mode (since 1.5)
  * @since 1.0
  */
 public record ThemePolicy(
@@ -43,7 +47,14 @@ public record ThemePolicy(
         String defaultTheme,
         ThemeMode mode,
         boolean userSelectable,
-        List<String> shippedAccents) {
+        List<String> shippedAccents,
+        String alternateDefaultTheme) {
+
+    /** A policy with a single default theme for its own scheme. */
+    public ThemePolicy(String id, String defaultTheme, ThemeMode mode, boolean userSelectable,
+            List<String> shippedAccents) {
+        this(id, defaultTheme, mode, userSelectable, shippedAccents, null);
+    }
 
     public ThemePolicy {
         id = requireId(id, "themePolicy.id");
@@ -57,6 +68,14 @@ public record ThemePolicy(
                     "themePolicy.shippedAccents[" + i + "]");
             if (!seen.add(accent)) {
                 throw new IllegalArgumentException("Duplicate accent scheme: " + accent);
+            }
+        }
+        if (alternateDefaultTheme != null) {
+            alternateDefaultTheme = requireId(alternateDefaultTheme,
+                    "themePolicy.alternateDefaultTheme");
+            if (alternateDefaultTheme.equals(defaultTheme)) {
+                throw new IllegalArgumentException("themePolicy.alternateDefaultTheme must differ"
+                        + " from themePolicy.defaultTheme");
             }
         }
     }

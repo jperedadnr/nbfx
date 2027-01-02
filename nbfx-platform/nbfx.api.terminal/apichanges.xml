@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<?xml-stylesheet type="text/xml" href="../../nbbuild/javadoctools/apichanges.xsl"?>
+<!DOCTYPE apichanges PUBLIC "-//NetBeans//DTD API changes list 1.0//EN" "../../nbbuild/javadoctools/apichanges.dtd">
+<apichanges>
+    <apidefs>
+        <apidef name="netbeansfx_terminal">NetBeansFX Terminal API</apidef>
+    </apidefs>
+    <changes>
+        <change id="terminal.run">
+            <api name="netbeansfx_terminal"/>
+            <summary>A terminal for what the application runs.</summary>
+            <version major="1" minor="1"/>
+            <date day="28" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>TerminalService.run(String, String, Runnable)</code>, a default method
+                that answers <code>null</code>, and <code>TerminalRun</code>, what it gives: a
+                terminal tab of its own in which the caller starts processes on the
+                pseudo-terminal one after the other, prints between them and finishes the run.
+                The answer is <code>null</code> where the application has no terminals on this
+                system, and the caller then runs the program its other way.
+                <code>TerminalService.runsPrograms()</code>, a default method that says no, tells
+                whether the user has their programs in a terminal when nothing says where. The
+                module now depends on
+                <code>api.execution</code>, whose descriptor and handle the run takes and gives.
+            </description>
+            <class package="org.netbeans.api.nbfx.terminal" name="TerminalService"/>
+            <class package="org.netbeans.api.nbfx.terminal" name="TerminalRun"/>
+        </change>
+        <change id="terminal.initial">
+            <api name="netbeansfx_terminal"/>
+            <summary>The terminal contract: a terminal of the application opened in a folder.</summary>
+            <version major="1" minor="0"/>
+            <date day="25" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>TerminalService</code>, found in the global Lookup:
+                <code>isSupported()</code> says whether the application has terminals on this
+                system, and <code>open(Path)</code> opens a new one in a folder, with the shell
+                of the user, and brings it to the front.
+            </description>
+            <class package="org.netbeans.api.nbfx.terminal" name="TerminalService"/>
+        </change>
+    </changes>
+    <htmlcontents>
+        <head>
+            <title>Change History for the NetBeansFX Terminal API</title>
+        </head>
+        <body>
+            <p class="overviewlink"><a href="overview-summary.html">Overview</a></p>
+            <h1>Introduction</h1>
+            <p>This document lists changes made to the <a href="@TOP@">NetBeansFX Terminal API</a>.</p>
+            <hr/><standard-changelists module-code-name="org.netbeans.modules.nbfx.api.terminal"/>
+            <hr/><p>@FOOTER@</p>
+        </body>
+    </htmlcontents>
+</apichanges>

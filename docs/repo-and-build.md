@@ -230,6 +230,14 @@ ant bootstrap
 A submodule clone that stopped with `Filename too long` is incomplete and has to go first:
 `git submodule deinit -f netbeans`, then delete `netbeans\` and `.git\modules\netbeans`.
 
+Keep the clone in a short folder, such as `C:\nbfx`, to run the tests. A test JVM is started with its
+class path on the command line, every entry of it under the folder of the clone, and Windows takes no
+command line beyond 32,767 characters. The modules with the longest class paths, `nbfx.java.maven` and
+`nbfx.java.maven.structure`, are the first not to start: `nbfx.java.maven` has some 250 entries, and
+from a folder of 51 characters its command line is about 38,500. The first suite of such a module then fails with
+`Forked Java VM exited abnormally` after no time, and the build log says `Process fork failed`; the
+other suites of the module are not run. Nothing else is wrong with those tests.
+
 ### Fast loop: one module
 
 `ant build` walks every module of the eight clusters and takes minutes even for a one-line change.

@@ -64,9 +64,25 @@ public final class BuildContextMenuContributor implements FileContextMenuContrib
             items.add(item("BuildCommand.clean", dir, BuildCommands.CLEAN, base));
             items.add(item("BuildCommand.test", dir, BuildCommands.TEST, base));
             items.add(item("BuildCommand.run", dir, BuildCommands.RUN, base));
+            items.add(runElsewhere(dir, base));
             return items;
         }
         return List.of();
+    }
+
+    /**
+     * Run in the place Run does not run in: in the Output window where Run is in a terminal,
+     * and in a terminal - if the project can run in one - where Run is in the Output window.
+     * The console or the terminal is the one of Run.
+     */
+    private MenuItem runElsewhere(Path dir, String base) {
+        boolean terminal = !BuildRunner.runsInTerminal(dir);
+        MenuItem item = new MenuItem(NbBundle.getMessage(BuildContextMenuContributor.class,
+                terminal ? "BuildCommand.runInTerminal" : "BuildCommand.runInOutput"));
+        item.setDisable(terminal && !BuildRunner.canRunInTerminal(dir));
+        String name = NbBundle.getMessage(BuildContextMenuContributor.class, "BuildCommand.run") + " " + base;
+        item.setOnAction(event -> BuildRunner.run(dir, BuildCommands.RUN, name, terminal));
+        return item;
     }
 
     private MenuItem item(String key, Path dir, String command, String base) {

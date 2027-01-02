@@ -142,4 +142,19 @@ public interface BuildActionProvider {
         ProjectPropertiesDisplayer displayer = Lookup.getDefault().lookup(ProjectPropertiesDisplayer.class);
         return displayer == null || dir == null || !displayer.canShow(dir) ? null : () -> displayer.show(dir);
     }
+
+    /**
+     * Whether {@link #start} runs {@code command} as processes started from the command line -
+     * through the build module's process runner - or leaves it to that runner by starting
+     * nothing itself, and does not run it inside the IDE. What runs as a process can run on a
+     * terminal: the Run of such a project type is given the terminal of the application to
+     * run in, where the program reads what is typed, and the output this provider is handed is
+     * then that terminal. The default implementation says no: the command runs as it did, in
+     * the Output window.
+     *
+     * @since 1.5
+     */
+    default boolean runsAsProcesses(String command) {
+        return false;
+    }
 }

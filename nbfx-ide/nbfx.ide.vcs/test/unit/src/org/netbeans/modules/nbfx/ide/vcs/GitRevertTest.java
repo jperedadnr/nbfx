@@ -117,6 +117,7 @@ public class GitRevertTest {
 
     @Test
     public void revertOfAFileThatGitDoesNotKeepIsNoFailureAndRemovesItOnlyWhenAskedTo() throws Exception {
+        GitRefsTest.assumeNamed("new [1]*.txt");
         write("new [1]*.txt", "new\n");
         write("new 1x.txt", "new\n");
 
@@ -267,6 +268,7 @@ public class GitRevertTest {
 
     @Test
     public void aLinkIsRevertedAndCheckedOutItselfAndNotWhatItLeadsTo() throws Exception {
+        GitRefsTest.assumeGitKeepsLinks(root);
         Path outside = temp.newFolder("elsewhere").toPath().toRealPath();
         link("to-file", "a.txt");
         link("to-folder", "src");

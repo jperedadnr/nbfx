@@ -19,6 +19,7 @@
 package org.netbeans.modules.nbfx.ide.vcs;
 
 import java.nio.file.Path;
+import java.text.NumberFormat;
 import java.util.List;
 import org.junit.Test;
 import org.netbeans.modules.nbfx.ide.vcs.GitRepositoryInfo.Branch;
@@ -94,7 +95,8 @@ public class RepositoryTreeTest {
         assertEquals("In sync with origin/main", RepositoryTree.tracking(new Branch("main", ID, false, true, "origin/main", 0, 0)));
         assertEquals("Ahead of origin/main by 1 commit.",
                 RepositoryTree.tracking(new Branch("main", ID, false, true, "origin/main", 1, 0)));
-        assertEquals("Behind origin/main by 1,234 commits.",
+        // The number is written as the language of the user writes it: 1,234 in one, 1.234 in another.
+        assertEquals("Behind origin/main by " + NumberFormat.getInstance().format(1234) + " commits.",
                 RepositoryTree.tracking(new Branch("main", ID, false, true, "origin/main", 0, 1234)));
         assertEquals("Merge with origin/main needed.",
                 RepositoryTree.tracking(new Branch("main", ID, false, true, "origin/main", 2, 3)));

@@ -143,6 +143,9 @@ public class ScenarioTest extends NbTestCase {
         budget.put("editToBuildMs", ms(tEdit, tBuild));
 
         console.clear();
+        // Run goes to a terminal where there is one, and what a terminal shows is not for another
+        // module to read: here the user has their programs in the Output window, as a build is.
+        org.openide.util.NbPreferences.root().node("nbfx/terminal").putBoolean("runInTerminal", false);
         BuildRunner.run(work, "run", "w0-scenario");
         ScenarioSupport.await("run marker (console: " + console.text() + ")", 180,
                 () -> console.text().contains("NB_FX_SCENARIO_OK"));

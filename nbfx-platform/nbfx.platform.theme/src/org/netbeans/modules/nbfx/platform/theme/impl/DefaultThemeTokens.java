@@ -22,9 +22,21 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.ClosedWatchServiceException;
+import java.nio.file.FileSystems;
+import java.nio.file.Path;
+import java.nio.file.StandardWatchEventKinds;
+import java.nio.file.WatchEvent;
+import java.nio.file.WatchKey;
+import java.nio.file.WatchService;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -33,37 +45,80 @@ import org.netbeans.api.nbfx.theme.ThemeTokens;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.platform.theme.ThemeTokenRegistry;
 
-/** Parses and resolves the CSS token definitions of bundled/user themes and accent overlays. */
-final class DefaultThemeTokens {
+/**
+ * Parses and resolves the CSS token definitions of bundled/user themes and accent overlays.
+ * Parsed snapshots are cached in a background {@link CompletableFuture} keyed by theme, accent,
+ * mode and the current token stylesheet list; a {@link WatchService} on the user theme folder
+ * invalidates the cache when an overlay or sidecar changes.
+ */
+public final class DefaultThemeTokens {
 
     private static final Logger LOG = Logger.getLogger(DefaultThemeTokens.class.getName());
     private static final Pattern DEFINITION = Pattern.compile(
             "(?m)^\\s*(-[a-z][A-Za-z0-9-]*)\\s*:\\s*([^;]*);");
 
+    private record Key(String themeId, String accentScheme, boolean dark,
+            List<String> stylesheets) {}
+
+    private static final ConcurrentHashMap<Key, CompletableFuture<ThemeTokens>> CACHE =
+            new ConcurrentHashMap<>();
+    /** Package-visible for tests that verify token parsing runs off the caller's thread. */
+    static volatile Executor executor = ForkJoinPool.commonPool();
+
+    private static final Object WATCH_LOCK = new Object();
+    private static Path watchedFolder;
+    private static WatchService watchService;
+
     private DefaultThemeTokens() {
     }
 
+    /** Starts (or reuses) the background parse for the key and returns its future. */
+    static CompletableFuture<ThemeTokens> prefetch(String themeId, String accentScheme,
+            boolean dark) {
+        Key key = new Key(themeId, accentScheme, dark,
+                List.copyOf(ThemeTokenRegistry.stylesheets()));
+        return CACHE.computeIfAbsent(key, requested -> CompletableFuture
+                .supplyAsync(() -> parse(requested), executor));
+    }
+
+    /** Resolves the cached token snapshot, loading it on a background thread when absent. */
     static ThemeTokens load(String themeId, String accentScheme, boolean dark) {
+        try {
+            return prefetch(themeId, accentScheme, dark).join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+            LOG.log(Level.WARNING, "Cannot load theme tokens for " + themeId
+                    + " (" + accentScheme + ", dark=" + dark + ")", cause);
+            return ThemeTokens.empty();
+        }
+    }
+
+    /** Clears all cached token snapshots, for theme/token registration or user-theme changes. */
+    public static void invalidateAll() {
+        CACHE.clear();
+    }
+
+    private static ThemeTokens parse(Key key) {
+        ensureWatching();
         Map<String, String> raw = new LinkedHashMap<>();
-        List<String> tokenSheets = ThemeTokenRegistry.stylesheets();
-        if (tokenSheets.isEmpty()) {
+        if (key.stylesheets().isEmpty()) {
             read(NbfxTheme.class.getResource("impl/defaults.css"), raw);
         } else {
-            for (String sheet : tokenSheets) {
+            for (String sheet : key.stylesheets()) {
                 read(sheet, raw);
             }
         }
-        read(ThemeResources.themeUrl(themeId), raw);
-        String accentUrl = AccentSchemes.url(accentScheme, dark);
+        read(ThemeResources.themeUrl(key.themeId()), raw);
+        String accentUrl = AccentSchemes.url(key.accentScheme(), key.dark());
         if (accentUrl != null) {
             read(accentUrl, raw);
         }
         Map<String, String> resolved = new LinkedHashMap<>();
-        for (String key : raw.keySet()) {
-            if (key.startsWith("-nbfx-")) {
-                String value = resolve(key, raw);
+        for (String tokenKey : raw.keySet()) {
+            if (tokenKey.startsWith("-nbfx-")) {
+                String value = resolve(tokenKey, raw);
                 if (!value.isBlank()) {
-                    resolved.put(key, value);
+                    resolved.put(tokenKey, value);
                 }
             }
         }
@@ -71,6 +126,9 @@ final class DefaultThemeTokens {
     }
 
     private static void read(String url, Map<String, String> definitions) {
+        if (url == null) {
+            return;
+        }
         try {
             read(java.net.URI.create(url).toURL(), definitions);
         } catch (IllegalArgumentException | java.net.MalformedURLException ex) {
@@ -115,5 +173,92 @@ final class DefaultThemeTokens {
             value = next;
         }
         return value == null ? "" : value;
+    }
+
+    /** Starts or re-targets the daemon watcher for the user theme folder. */
+    private static void ensureWatching() {
+        Path folder;
+        try {
+            folder = NbfxTheme.folder();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.FINE, "Cannot locate the user theme folder", ex);
+            return;
+        }
+        if (folder == null) {
+            return;
+        }
+        synchronized (WATCH_LOCK) {
+            if (folder.equals(watchedFolder) && watchService != null) {
+                return;
+            }
+            if (watchedFolder != null && !folder.equals(watchedFolder)) {
+                CACHE.clear();
+            }
+            stopWatching();
+            try {
+                WatchService service = FileSystems.getDefault().newWatchService();
+                folder.register(service, StandardWatchEventKinds.ENTRY_CREATE,
+                        StandardWatchEventKinds.ENTRY_MODIFY,
+                        StandardWatchEventKinds.ENTRY_DELETE,
+                        StandardWatchEventKinds.OVERFLOW);
+                Thread thread = new Thread(() -> watch(service), "nbfx-theme-watcher");
+                thread.setDaemon(true);
+                watchedFolder = folder;
+                watchService = service;
+                thread.start();
+            } catch (IOException | RuntimeException ex) {
+                LOG.log(Level.FINE, "Cannot watch user theme folder " + folder, ex);
+            }
+        }
+    }
+
+    private static void stopWatching() {
+        if (watchService != null) {
+            try {
+                watchService.close();
+            } catch (IOException ex) {
+                LOG.log(Level.FINE, "Cannot close user theme watcher", ex);
+            }
+        }
+        watchService = null;
+        watchedFolder = null;
+    }
+
+    private static void watch(WatchService service) {
+        try {
+            while (true) {
+                WatchKey key = service.take();
+                boolean relevant = false;
+                for (WatchEvent<?> event : key.pollEvents()) {
+                    Object context = event.context();
+                    if (event.kind() == StandardWatchEventKinds.OVERFLOW
+                            || context instanceof Path path && isThemeFile(path)) {
+                        relevant = true;
+                    }
+                }
+                if (relevant) {
+                    invalidateAll();
+                }
+                if (!key.reset()) {
+                    return;
+                }
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (ClosedWatchServiceException ex) {
+            // Watcher retargeted or closed.
+        } finally {
+            synchronized (WATCH_LOCK) {
+                if (watchService == service) {
+                    watchService = null;
+                    watchedFolder = null;
+                }
+            }
+        }
+    }
+
+    private static boolean isThemeFile(Path path) {
+        String name = path.getFileName().toString();
+        return name.endsWith(".css") || name.endsWith(".properties");
     }
 }

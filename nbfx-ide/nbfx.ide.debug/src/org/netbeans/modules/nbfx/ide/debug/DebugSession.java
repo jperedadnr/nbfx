@@ -18,15 +18,13 @@
  */
 package org.netbeans.modules.nbfx.ide.debug;
 
+import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
+import org.netbeans.api.nbfx.execution.ExecutionHandle;
+import org.netbeans.api.nbfx.execution.ExecutionService;
 import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.OutputConsole;
-import java.io.BufferedReader;
-import java.io.Reader;
-import java.io.Writer;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -57,7 +55,7 @@ import org.openide.util.NbBundle;
 
 /**
  * A JPDA debug session driven through the headless NetBeans debugger API. It launches the debuggee
- * JVM with a JDWP agent, attaches to it, and exposes the current threads, call stack and variables
+ * JVM with a JDWP agent through the execution service, attaches to it, and exposes the current threads, call stack and variables
  * as observable state for the JavaFX Debug view.
  *
  * @since 1.0
@@ -69,7 +67,7 @@ public final class DebugSession {
 
 
     private final JPDADebugger debugger;
-    private final Process process;
+    private final ExecutionHandle process;
     private final DebuggerEngine engine;
 
     private final ObservableList<JPDAThread> threads = FXCollections.observableArrayList();
@@ -79,7 +77,7 @@ public final class DebugSession {
     private final ObservableList<VariableRow> variables = FXCollections.observableArrayList();
     private final StringProperty status = new SimpleStringProperty("");
 
-    private DebugSession(JPDADebugger debugger, Process process) {
+    private DebugSession(JPDADebugger debugger, ExecutionHandle process) {
         this.debugger = debugger;
         this.process = process;
         this.engine = engineFor(debugger);
@@ -103,21 +101,31 @@ public final class DebugSession {
      * @throws DebuggerStartException if the debugger cannot attach
      */
     public static DebugSession launch(LaunchRequest request) throws IOException, DebuggerStartException {
-        Process process = startProcess(request);
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-        int port = readPort(reader, request);
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        if (execution == null) {
+            throw new IOException("No execution service to start the debuggee with");
+        }
         ConsolePanel console = console(request);
+        DebuggeeOutput output = new DebuggeeOutput(console);
+        ExecutionHandle process = execution.start(debuggee(request), output);
+        process.onExit(exit -> output.ended());
+        int port = output.awaitPort();
         if (console != null) {
             console.show();
         }
-        startPump(reader, console);
 
         Map<String, Object> services = new HashMap<>();
         services.put("sourcepath", request.sourcePath());
         services.put("baseDir", request.workDir().toFile());
         services.put("name", request.mainClass());
-        JPDADebugger debugger = JPDADebugger.attach("localhost", port, new Object[] {services});
+        JPDADebugger debugger;
+        try {
+            debugger = JPDADebugger.attach("localhost", port, new Object[] {services});
+        } catch (DebuggerStartException | RuntimeException ex) {
+            // Nothing will tell the debuggee to go on, or to end.
+            process.stop();
+            throw ex;
+        }
 
         DebugSession session = new DebugSession(debugger, process);
         if (request.mainFile() != null && request.breakpointLine() > 0) {
@@ -184,8 +192,8 @@ public final class DebugSession {
         if (engine != null) {
             engine.getActionsManager().doAction(ActionsManager.ACTION_KILL);
         }
-        if (process.isAlive()) {
-            process.destroy();
+        if (process.isRunning()) {
+            process.stop();
         }
         DebugSessionRegistry registry = DebugSessionRegistry.getDefault();
         if (registry.current() == this) {
@@ -297,112 +305,14 @@ public final class DebugSession {
         return null;
     }
 
-    private static Process startProcess(LaunchRequest request) throws IOException {
+    /** What starts the debuggee: its JVM with the debug agent listening on a port of its choice, its errors with its output. */
+    private static ExecutionDescriptor debuggee(LaunchRequest request) {
         List<String> command = List.of(
                 javaBinary(),
                 "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:0",
                 "-cp", request.classpath(),
                 request.mainClass());
-        return new ProcessBuilder(command)
-                .directory(request.workDir().toFile())
-                .redirectErrorStream(true)
-                .start();
-    }
-
-    private static int readPort(BufferedReader reader, LaunchRequest request) throws IOException {
-        StringBuilder seen = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) {
-            seen.append(line).append('\n');
-            int marker = line.indexOf("address:");
-            if (marker >= 0) {
-                String address = line.substring(marker + "address:".length()).trim();
-                int colon = address.lastIndexOf(':');
-                String portText = (colon >= 0 ? address.substring(colon + 1) : address).trim();
-                try {
-                    return Integer.parseInt(portText);
-                } catch (NumberFormatException ex) {
-                    // Not the listening line; keep reading.
-                }
-            }
-        }
-        throw new IOException("The debuggee did not start: " + seen);
-    }
-
-    private static void startPump(BufferedReader reader, ConsolePanel console) {
-        Thread thread = new Thread(() -> pump(reader, console), "nbfx-debug-output");
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    /**
-     * Gives {@code console} what the debuggee writes, until it writes no more: through a writer
-     * of the console, as any stream is given to one. The text is there as it is written, and
-     * not a line at a time - a question the debuggee asks, with no line break after it, shows.
-     * Without a console the output is read all the same: a process whose output nobody reads
-     * stops when its buffer is full.
-     * <p>
-     * A carriage return alone ends a line, as it did when the output was read a line at a
-     * time: what a debuggee writes over itself with - a progress, {@code 10%\r20%} - is one
-     * line after another here, where a console has no line to write over.
-     * <p>
-     * The writer holds the console for as long as the debuggee writes: closed in the Output
-     * window meanwhile, the console still takes what comes, as it did when it was appended to.
-     */
-    static void pump(Reader reader, ConsolePanel console) {
-        try (Writer lines = new LineBreaks(console == null ? Writer.nullWriter() : console.writer())) {
-            reader.transferTo(lines);
-        } catch (IOException ex) {
-            LOG.log(Level.FINE, "Debuggee output ended", ex);
-        }
-    }
-
-    /**
-     * Writes a carriage return that no line feed follows as a line feed, and the rest as it is:
-     * a writer of a console drops every carriage return, which is right for the one of a
-     * {@code \r\n} and joins what a lone one separates. Closing it flushes and leaves the
-     * writer it writes to open.
-     */
-    private static final class LineBreaks extends Writer {
-
-        private final Writer out;
-        /** Whether the last character was a carriage return, not written yet: a line feed may follow. */
-        private boolean returned;
-
-        LineBreaks(Writer out) {
-            this.out = out;
-        }
-
-        @Override
-        public void write(char[] chars, int offset, int length) throws IOException {
-            StringBuilder text = new StringBuilder(length + 1);
-            for (int i = offset; i < offset + length; i++) {
-                char c = chars[i];
-                if (returned && c != '\n') {
-                    text.append('\n');
-                }
-                returned = c == '\r';
-                if (!returned) {
-                    text.append(c);
-                }
-            }
-            out.write(text.toString());
-        }
-
-        @Override
-        public void flush() throws IOException {
-            out.flush();
-        }
-
-        /** The carriage return the output ended with, if it did, ends its line. */
-        @Override
-        public void close() throws IOException {
-            if (returned) {
-                returned = false;
-                out.write('\n');
-            }
-            out.flush();
-        }
+        return ExecutionDescriptor.of(command, request.workDir()).withErrorsMerged(true);
     }
 
     private static ConsolePanel console(LaunchRequest request) {

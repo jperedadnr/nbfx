@@ -75,6 +75,8 @@ public final class DockRuntime implements DockHost<TabPane> {
     private WindowManager windowManager;
     /** Whether panes of this runtime apply the NBFX theme to the scenes they attach to. */
     private final boolean applyTheme;
+    /** Host-owned theme scopes for an embedded shell, or {@code null} for standalone runtimes. */
+    private HostThemeSupport hostThemeSupport;
     /**
      * The minimized pane whose tab is on loan to the sliding panel, if any. Such a pane is not
      * empty though its tab list may be, so the area must not dispose of it meanwhile.
@@ -187,6 +189,14 @@ public final class DockRuntime implements DockHost<TabPane> {
     /** Whether panes of this runtime apply the NBFX theme to the scenes they attach to. */
     boolean appliesTheme() {
         return applyTheme;
+    }
+
+    void setHostThemeSupport(HostThemeSupport hostThemeSupport) {
+        this.hostThemeSupport = hostThemeSupport;
+    }
+
+    HostThemeSupport hostThemeSupport() {
+        return hostThemeSupport;
     }
 
     /** The runtime's area, or {@code null} after {@link #dispose()}. */
@@ -327,6 +337,7 @@ public final class DockRuntime implements DockHost<TabPane> {
 
     /** Releases the runtime's references. Called when the owning shell stops. */
     public void dispose() {
+        hostThemeSupport = null;
         Docking.clear(this);
         SlidingArea.clearMinimizedAvailable();
         if (slides != null) {

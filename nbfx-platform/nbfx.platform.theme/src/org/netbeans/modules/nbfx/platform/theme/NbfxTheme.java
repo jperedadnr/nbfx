@@ -127,6 +127,8 @@ public final class NbfxTheme {
      * count is not done under another, with or without an installation at either.
      */
     private static long installations;
+    /** Test override for the platform color-scheme property; {@code null} uses JavaFX's. */
+    private static volatile ObservableValue<ColorScheme> platformSchemeOverride;
     /** The windows installed on: the platform's, or a test's. */
     private static ObservableList<Window> listenedWindows;
     /** Whether {@link #WINDOWS} is on {@link #listenedWindows} yet. */
@@ -170,7 +172,26 @@ public final class NbfxTheme {
      * theme is not installed again.
      */
     public static synchronized void install() {
-        install(Platform.getPreferences().colorSchemeProperty(), Window.getWindows());
+        install(platformSchemeProperty(), Window.getWindows());
+    }
+
+    /**
+     * The platform OS color-scheme property, or the test override when installed. Internal
+     * helper shared by the manager so both follow the same source.
+     */
+    public static ObservableValue<ColorScheme> platformSchemeProperty() {
+        ObservableValue<ColorScheme> override = platformSchemeOverride;
+        return override != null ? override : Platform.getPreferences().colorSchemeProperty();
+    }
+
+    /** The current platform OS color scheme, or the test override when installed. */
+    public static ColorScheme platformColorScheme() {
+        return platformSchemeProperty().getValue();
+    }
+
+    /** Installs a test color-scheme property; {@code null} restores the platform's. */
+    static void overridePlatformSchemeForTests(ObservableValue<ColorScheme> scheme) {
+        platformSchemeOverride = scheme;
     }
 
     /**
@@ -391,7 +412,7 @@ public final class NbfxTheme {
     private static String effectiveTheme() {
         ThemeMode mode = mode();
         if (mode == ThemeMode.SYSTEM) {
-            ColorScheme scheme = Platform.getPreferences().getColorScheme();
+            ColorScheme scheme = platformColorScheme();
             String selected = selectedTheme();
             if (colorScheme(selected) == scheme) {
                 return selected;
