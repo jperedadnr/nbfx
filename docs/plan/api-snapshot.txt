@@ -33,6 +33,7 @@ org.netbeans.api.nbfx.actions.ActionReferences
 org.netbeans.api.nbfx.actions.ActionRegistration
 org.netbeans.api.nbfx.actions.ActionRegistry
 org.netbeans.api.nbfx.actions.Command
+org.netbeans.api.nbfx.actions.CommandCategories
 org.netbeans.api.nbfx.actions.CommandsProvider
 org.netbeans.api.nbfx.actions.ContextAction
 org.netbeans.api.nbfx.actions.ContextSensitiveCommand

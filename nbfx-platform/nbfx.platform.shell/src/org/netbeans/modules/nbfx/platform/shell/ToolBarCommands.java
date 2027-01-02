@@ -27,18 +27,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.netbeans.api.nbfx.actions.ActionLayerReader;
-import org.netbeans.api.nbfx.actions.ActionRef;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
+import org.netbeans.api.nbfx.actions.CommandCategories;
 import org.netbeans.api.nbfx.shell.ShellContext;
-import org.openide.filesystems.FileObject;
-import org.openide.filesystems.FileUtil;
 import org.openide.util.NbBundle;
 
 /**
  * The commands a tool bar can be given: all that are registered and have a name and an icon, by category. The
- * category is the one the command says, or else the menu it is in, or else its tool bar.
+ * category is the one the command says, or else the menu it is in, or else its tool bar: as
+ * {@link CommandCategories} tells it, for the Keymap of the options too.
  *
  * @since 1.0
  */
@@ -53,14 +51,9 @@ final class ToolBarCommands {
 
     /** Those for the bar {@code bar}. */
     static List<Category> offered(ShellContext context, String bar) {
-        Map<String, String> places = new LinkedHashMap<>();
-        for (String surface : List.of("NbFx/Menus", "NbFx/Toolbars")) {
-            for (ActionLayerReader.Submenu folder : ActionLayerReader.readSubmenus(FileUtil.getConfigFile(surface))) {
-                addFolder(folder.folder(), folder.displayName(), context.profile().id(), places);
-            }
-        }
+        CommandCategories places = CommandCategories.read(context.profile().id());
         Map<String, Command> commands = new HashMap<>();
-        Set<String> ids = new LinkedHashSet<>(places.keySet());
+        Set<String> ids = new LinkedHashSet<>(places.placed());
         ActionRegistry registry = context.actions();
         if (registry != null) {
             // As they are registered: one resolved for this window listens to its editor.
@@ -76,8 +69,7 @@ final class ToolBarCommands {
                     || ShellToolBars.icon(context, command, ShellIconProvider.TOOLBAR_SIZE) == null) {
                 continue;
             }
-            String category = command.getCategory() != null && !command.getCategory().isBlank() ? command.getCategory()
-                    : places.get(id);
+            String category = places.of(command);
             if (category == null) {
                 others.add(command);
             } else {
@@ -95,12 +87,4 @@ final class ToolBarCommands {
         return List.copyOf(offered);
     }
 
-    private static void addFolder(FileObject folder, String name, String profile, Map<String, String> places) {
-        for (ActionRef ref : ActionLayerReader.readForProfile(folder, profile)) {
-            places.putIfAbsent(ref.actionId(), name);
-        }
-        for (ActionLayerReader.Submenu submenu : ActionLayerReader.readSubmenus(folder)) {
-            addFolder(submenu.folder(), name, profile, places);
-        }
-    }
 }

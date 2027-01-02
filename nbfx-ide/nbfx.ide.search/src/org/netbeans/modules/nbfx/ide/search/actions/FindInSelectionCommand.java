@@ -78,7 +78,7 @@ final class FindInSelectionCommand {
         BooleanBinding enabled = Bindings.createBooleanBinding(
                 () -> Boolean.TRUE.equals(focused.getValue()) && hasSelection.get(),
                 focused, hasSelection);
-        return RunnableCommand.enabledWhen(IdeActionIds.FILE_FIND,
+        RunnableCommand command = RunnableCommand.enabledWhen(IdeActionIds.FILE_FIND,
                 NbBundle.getMessage(FindInSelectionCommand.class, "CTL_FindInSelectionCommand"), SHORTCUT, enabled,
                 () -> {
                     List<FileObject> folders = action == null ? List.of() : foldersOf(selectionOf(action));
@@ -86,6 +86,9 @@ final class FindInSelectionCommand {
                         open.accept(folders);
                     }
                 });
+        // With the other commands of the files of a tree.
+        command.setCategory(NbBundle.getMessage(FindInSelectionCommand.class, "CTL_FileCategory"));
+        return command;
     }
 
     /** The navigator selection carried by {@code context}, in iteration order. */

@@ -73,7 +73,7 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.actions</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>2.8</specification-version></run-dependency>
+                    <run-dependency><specification-version>2.12</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.layout</code-name-base>

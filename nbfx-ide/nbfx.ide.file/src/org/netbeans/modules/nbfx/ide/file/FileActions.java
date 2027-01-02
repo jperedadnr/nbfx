@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.ide.file;
 
+import org.netbeans.api.nbfx.actions.AbstractCommand;
 import org.netbeans.modules.nbfx.ide.actions.IdeActionIds;
 
 import java.util.ArrayList;
@@ -70,6 +71,10 @@ public final class FileActions {
         redoCommand = RunnableCommand.enabledWhen(IdeActionIds.FILE_REDO, message("CTL_FileRedo"),
                 new KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
                 undo.canRedoProperty(), undo::redo);
+        // Of the files of a tree, and not the Cut and Copy of the Edit menu, which are of a text.
+        for (Command command : List.of(copyCommand, cutCommand, pasteCommand, undoCommand, redoCommand)) {
+            ((AbstractCommand) command).setCategory(message("CTL_FileCategory"));
+        }
     }
 
     public Command copyCommand() {

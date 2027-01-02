@@ -26,6 +26,23 @@
         <apidef name="netbeansfx_actions">NetBeansFX Actions API</apidef>
     </apidefs>
     <changes>
+        <change id="command.categories">
+            <api name="netbeansfx_actions"/>
+            <summary>What a command is listed under is told in one place, and a command can be given its category.</summary>
+            <version major="2" minor="12"/>
+            <date day="1" month="1" year="2027"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CommandCategories</code>: the category of a command where the user
+                chooses among all of them - the one it says, or else the menu it is in, or
+                else its tool bar - as the customizer of the tool bars had it, now for the
+                Keymap of the options as well. Adds <code>AbstractCommand.setCategory</code>,
+                for a command that is in no menu and no tool bar.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="CommandCategories"/>
+            <class package="org.netbeans.api.nbfx.actions" name="AbstractCommand"/>
+        </change>
         <change id="file.context.menu.create">
             <api name="netbeansfx_actions"/>
             <summary>A contributor to the menu of a file can give what creates in a folder.</summary>

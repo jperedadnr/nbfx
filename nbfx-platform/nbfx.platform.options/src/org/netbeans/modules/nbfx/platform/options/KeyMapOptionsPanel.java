@@ -22,6 +22,7 @@ import org.netbeans.api.nbfx.options.OptionsPanelController;
 import org.netbeans.api.nbfx.options.OptionsRegistration;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
+import org.netbeans.api.nbfx.actions.CommandCategories;
 import org.netbeans.api.nbfx.actions.KeyMap;
 import java.util.HashMap;
 import java.util.Map;
@@ -53,8 +54,14 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
     /** Creates the panel. Must run on the JavaFX Application Thread. */
     public KeyMapOptionsPanel() {
         ActionRegistry registry = Lookup.getDefault().lookup(ActionRegistry.class);
+        CommandCategories categories = CommandCategories.read(null);
         if (registry != null) {
-            table.getItems().setAll(registry.getCommands());
+            for (Command command : registry.getCommands()) {
+                // One with no name cannot be told from another: it is of no menu, and of no key.
+                if (command.getText() != null && !command.getText().isBlank()) {
+                    table.getItems().add(command);
+                }
+            }
         }
 
         TableColumn<Command, String> commandColumn = new TableColumn<>(message("Options.keymap.command"));
@@ -70,9 +77,26 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
         });
         shortcutColumn.setPrefWidth(160);
 
+        // What the command is of: the category it says, or the menu it is in, or its tool bar.
+        String other = message("Options.keymap.other");
+        Map<String, String> told = new HashMap<>();
+        for (Command command : table.getItems()) {
+            String category = categories.of(command);
+            told.put(command.getId(), category == null ? other : category);
+        }
+        TableColumn<Command, String> categoryColumn = new TableColumn<>(message("Options.keymap.category"));
+        categoryColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(told.get(cell.getValue().getId())));
+        categoryColumn.setPrefWidth(140);
         table.getColumns().add(commandColumn);
         table.getColumns().add(shortcutColumn);
+        table.getColumns().add(categoryColumn);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.setEditable(true);
+        // By name, as they are looked for; a click on a header sorts by it, as by category.
+        commandColumn.setComparator(String.CASE_INSENSITIVE_ORDER);
+        categoryColumn.setComparator(String.CASE_INSENSITIVE_ORDER);
+        table.getSortOrder().add(commandColumn);
+        table.sort();
     }
 
     @Override
@@ -120,6 +144,11 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
                 ? command.getAccelerator()
                 : keyMap.accelerator(command.getId(), command.getAccelerator());
         return accelerator == null ? "" : accelerator.getName();
+    }
+
+    /** The table; for tests. */
+    TableView<Command> commandTable() {
+        return table;
     }
 
     private static String message(String key) {
