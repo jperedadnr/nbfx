@@ -51,6 +51,8 @@ and bundles OpenJFX 27 for all four (GPLv2 with the Classpath Exception, see `TH
   `CommandsProvider.createScoped` were removed in favour of `ActionRegistry.resolve(id, Lookup)` /
   `Command.forContext(Lookup)`. Downstream modules implementing or overriding `createScoped` must
   recompile after removing those overrides and binding commands through their context lookup.
+  Commands registered with `@ActionRegistration` follow the global `ActionContext` unless they
+  override `Command.scopesToActiveDocument()` to return `true` for window-document scoping.
 - Upgrading over a build with `platform.theme` 1.1 or earlier: `platform.theme` 1.2 no longer exports
   `org.netbeans.modules.nbfx.platform.theme` (binary and source incompatible for direct imports).
   Use the `api.theme` contracts (`ThemeManager`, `ThemeScope`, `HostTheme`) and keep `platform.theme`

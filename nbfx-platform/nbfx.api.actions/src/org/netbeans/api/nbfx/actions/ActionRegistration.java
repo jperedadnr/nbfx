@@ -31,6 +31,11 @@ import java.lang.annotation.Target;
  * {@code NbFx/Actions/<id>.instance} together with its
  * display metadata, and can then be referenced from menus, tool bars and context menus with
  * {@link ActionReference}.
+ * <p>
+ * A command registered this way follows the global {@link ActionContext} unless it overrides
+ * {@link Command#scopesToActiveDocument()} to return {@code true}. Such a command then opts into
+ * the IDE window resolver's active-document lookup (with the global context as fallback);
+ * ordinary actions and focus-driven commands should keep the default {@code false}.
  *
  * @since 1.0
  */

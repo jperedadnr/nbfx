@@ -589,6 +589,31 @@ public class ShellEmbeddingTest {
     }
 
     @Test
+    public void embeddedMainPaneUsesBrandingEmptyEditorTextFromItsLookup()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            RecordingBranding branding = new RecordingBranding(
+                    "Brand App", "Brand Title", "Brand Title");
+            ShellEmbedding embedding = ShellEmbedding.open(Lookups.fixed(branding));
+            boolean closed = false;
+            try {
+                Node mainPane = NbfxTabPane.paneWithRole(PaneRole.MAIN);
+                assertNotNull("main pane", mainPane);
+                Label placeholder = placeholderIn(mainPane);
+                assertNotNull("main pane placeholder", placeholder);
+                assertEquals("Open a note", placeholder.getText());
+                embedding.close();
+                closed = true;
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
     public void customHostThemeResolvesItsModuleStylesheet() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             Theme custom = new Theme() {
@@ -680,6 +705,22 @@ public class ShellEmbeddingTest {
 
     private static String themeStylesheet(Theme theme) {
         return resource(theme.stylesheets().get(0).path());
+    }
+
+    private static Label placeholderIn(Node node) {
+        if (node instanceof Label label
+                && node.getStyleClass().contains("nbfx-editor-placeholder")) {
+            return label;
+        }
+        if (node instanceof Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                Label found = placeholderIn(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static String resource(String path) {

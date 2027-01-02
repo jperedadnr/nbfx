@@ -176,7 +176,7 @@ public final class ProductDescriptorLoader {
                 ProductVariant.requireId(familyId, "family.id");
                 family = new ProductFamily(familyId, familyName);
             } catch (IllegalArgumentException ex) {
-                throw error(source, "$.family", ex.getMessage(), ex);
+                throw error(source, "$.family.id", ex.getMessage(), ex);
             }
             Object variantsValue = root.get("variants");
             if (!(variantsValue instanceof List<?> list)) {

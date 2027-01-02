@@ -198,17 +198,21 @@ final class GitSelection {
      * does not tell them apart. The file system says then; what it cannot say is not the same.
      */
     static boolean sameTree(Path root, Path tree) {
-        if (tree == null) {
+        if (root == null || tree == null) {
             return false;
         }
         if (root.equals(tree)) {
             return true;
         }
         try {
-            return Files.isSameFile(root, tree);
+            if (Files.isSameFile(root, tree)) {
+                return true;
+            }
         } catch (IOException | RuntimeException ex) {
-            return false;
+            // Fall back to lexical normalization when one side cannot be resolved on disk.
         }
+        return root.toAbsolutePath().normalize()
+                .equals(tree.toAbsolutePath().normalize());
     }
 
     private static void onFx(Runnable task) {

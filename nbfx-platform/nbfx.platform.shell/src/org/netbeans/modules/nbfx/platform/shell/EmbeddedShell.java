@@ -45,6 +45,7 @@ import org.netbeans.api.nbfx.product.Product;
 import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.ShellBranding;
 import org.netbeans.api.nbfx.shell.ShellContext;
 import org.netbeans.api.nbfx.shell.ShellEmbedding;
 import org.netbeans.api.nbfx.shell.ShellFrame;
@@ -93,6 +94,7 @@ final class EmbeddedShell implements ShellEmbedding {
     private DockArea<TabPane> dockArea;
     private SlidingArea slidingArea;
     private final Map<String, NbfxTabPane> panes = new LinkedHashMap<>();
+    private NbfxTabPane mainPane;
     private final Map<WindowPaneHost, WindowPaneProvider> paneProviders = new LinkedHashMap<>();
     private FocusController focusController = new FocusController();
     private Consumer<TabPane> activeGroupListener;
@@ -145,6 +147,10 @@ final class EmbeddedShell implements ShellEmbedding {
         if (panes.isEmpty()) {
             throw new IllegalStateException("The shell has no primary pane");
         }
+        mainPane = panes.get(PaneRole.MAIN.name());
+        if (mainPane == null) {
+            mainPane = panes.values().iterator().next();
+        }
         dockArea = Docking.create(composition, panes, false);
         dockRuntime = Docking.runtime();
         dockRuntime.setWindowManager(windowManager);
@@ -154,6 +160,10 @@ final class EmbeddedShell implements ShellEmbedding {
         profileSelection = ShellApplication.selectMainProfile(contextLookup, null, product);
         services.add(profileSelection.profile());
         context = new ShellContext(contextLookup);
+        ShellBranding branding = ShellBranding.select(contextLookup).orElse(null);
+        if (mainPane != null) {
+            mainPane.applyEmptyEditorText(branding == null ? null : branding.emptyEditorText());
+        }
         toolBars = new ShellToolBars(context);
         services.add(toolBars.container());
         regionHost = new DefaultShellRegionHost(context, slidingArea,

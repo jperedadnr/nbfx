@@ -160,7 +160,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
 | `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes, accent overlays, background cached token snapshots and registered-theme resolution/reapply; no exported package (`NbfxTheme` is internal) |
-| `platform.product` | build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
+| `platform.product` | autoload-only build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
 | `platform.dialogs` | dialogs/notifications/About |
@@ -237,8 +237,10 @@ rather than aborting startup.
 Product metadata owns static window identity when present. `ShellBranding` remains the behavioral
 overlay for hooks `Product` has no fields for: a live `titleProperty` (later non-null changes override
 the base title; a null change restores it; its initial value is not a startup override), minimum
-window width/height, `emptyEditorText` and `dispose`. Without a product the selected branding also
-supplies static title, icons, stylesheets and root style classes.
+window width/height, `emptyEditorText` and `dispose`. The shell applies `emptyEditorText` from its
+own context lookup (and an embedded shell from its supplied lookup) to the main editor
+placeholder, so branding contributed by the shell/product lookup is honored. Without a product the
+selected branding also supplies static title, icons, stylesheets and root style classes.
 
 ### 5.2 Product identity
 
@@ -312,7 +314,9 @@ policy-seeded (the user has not explicitly chosen a theme), the manager follows 
 changes under `SYSTEM` and selects the matching default for a mode change. Unknown
 themes/accents, mismatched concrete pairs and invalid alternates fail without mutating state.
 `dispose()` clears the active policy. Embedded shells keep host-owned theming and do not configure
-the application theme manager from product metadata.
+the application theme manager from product metadata. The descriptor's `defaults.theme` names the
+policy id; paired light/dark defaults are supplied by the product's hand-written
+`ThemePolicyProvider`.
 
 ### 5.5 Chrome profile policy
 
@@ -350,9 +354,9 @@ public record DesktopAssociation(
 
 ### 5.7 Build metadata
 
-The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 build-time
-implementation module; `platform.shell` does not depend on it, so the YAML parser is not part of the
-shell runtime closure.
+The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 autoload-only
+build-time tooling module; `platform.shell` does not depend on it, so the YAML parser is not part of
+the shell runtime closure.
 
 - **Descriptor loading** — `ProductDescriptorLoader` parses schema `1` strictly (unknown keys,
   duplicate keys, wrong types and malformed values fail with the descriptor source and key path) and
@@ -372,8 +376,10 @@ shell runtime closure.
   parallel module graph.
 - **Provider generation** — `ProductProviderGenerator` emits the public no-argument
   `ProductProvider` implementation for a validated product (the base metadata or a selected
-  variant's effective metadata). The generated class imports only `api.product`, `api.resources`
-  and `org.openide.util.lookup`; product modules never depend on `platform.product` or another T0
+  variant's effective metadata). The generated provider package must be the product module
+  code-name base or a subpackage of it, so provider resources resolve through the declared owning
+  module. The generated class imports only `api.product`, `api.resources` and
+  `org.openide.util.lookup`; product modules never depend on `platform.product` or another T0
   module at compile time.
 - **Build tooling** — `ProductDescriptorTool validate <product.yaml>` validates the base product and
   all variants. `ProductDescriptorTool generate <product.yaml> <output.java> <package> <ClassName>
@@ -385,7 +391,8 @@ shell runtime closure.
   `Properties.load`), and selection errors name the descriptor path. `ant product-validate
   -Dproduct.descriptor=<product.yaml>` and `ant product-generate ...` run the tool on the built
   `platform.product`, `api.product`, `api.resources` and SnakeYAML jars after `ant build`; the
-  annotated sample is `nbfx-platform/nbfx.platform.product/sample/product.yaml`.
+  annotated sample is `nbfx-platform/nbfx.platform.product/sample/product.yaml`, and a test loads
+  and validates that sample so it cannot drift from the schema.
 - **Runtime composition** — `platform.shell` owns the internal `ProductComposition.resolve(Lookup)`
   with zero/one/duplicate/null-provider semantics and uses it for first-run layout, main profile
   policy and shell presentation.
@@ -1063,7 +1070,8 @@ public enum WindowClosePolicy {
 ```
 
 `REDOCK` is valid for floating shell windows. Custom product windows support `HIDE` and
-`CLOSE_CONTENT`.
+`CLOSE_CONTENT`. An `icon` `ResourceRef` requires an installed, enabled owning module; a missing or
+disabled module is logged and the icon is skipped.
 
 ### 8.5 Chrome profiles
 
@@ -1498,8 +1506,10 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
   `ShellWindowProvider`, dispatch global `@OnUiReady` tasks, install the application menu, or call
   `Platform.exit`/`LifecycleManager.exit`;
 - product metadata is still resolved and published (`context.product()`), product root style classes
-  apply to the embedded root, and the selected chrome profile is published in the context; without
-  a product, `ShellBranding` identity hooks (including root style classes) are not consulted;
+  apply to the embedded root, and the selected chrome profile is published in the context; the
+  selected `ShellBranding.emptyEditorText()` is applied to the embedded main pane from the supplied
+  lookup, while without a product the other `ShellBranding` identity hooks (title, icons, root
+  style classes) are not consulted;
 - floating/custom windows created from the embedded shell use the host theme when published
   (releasing it on hide/dispose and reapplying on show) and remain theme-neutral otherwise; the
   host owns closing its own host stage, and the embedded window manager does not expose the MAIN
@@ -1605,7 +1615,9 @@ a `ProxyLookup` over that document or node), and views remain disabled while the
 required document. The IDE window resolver binds commands whose `scopesToActiveDocument()` is true
 to the window document first plus the global `ActionContext` fallback; focus-driven commands keep
 following the global `ActionContext` (Build/Run still follow the focused Projects selection while
-an editor is open). `DispatchingCommand.forContext` forwards context to both delegates and owns the
+an editor is open). Commands registered through `@ActionRegistration` keep that global default too:
+only a command overriding `scopesToActiveDocument()` to return `true` receives the window-document
+scope. `DispatchingCommand.forContext` forwards context to both delegates and owns the
 contextual children it creates, and region actions rebind against their region lookup. A null
 window scope keeps canonical commands. There is no editor-document-specific `createScoped` provider API: callers
 resolve against their context lookup and dispose non-canonical views they own (for example
