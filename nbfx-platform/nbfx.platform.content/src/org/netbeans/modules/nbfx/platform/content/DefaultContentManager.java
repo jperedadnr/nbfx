@@ -18,12 +18,15 @@
  */
 package org.netbeans.modules.nbfx.platform.content;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ObservableValue;
 import org.netbeans.api.nbfx.content.Content;
@@ -32,6 +35,7 @@ import org.netbeans.api.nbfx.content.ContentCreationException;
 import org.netbeans.api.nbfx.content.ContentManager;
 import org.netbeans.api.nbfx.content.ContentSource;
 import org.netbeans.api.nbfx.content.SourceHandler;
+import org.openide.util.Lookup;
 
 /**
  * The per-application content manager: keeps the open content by identity, owns close and dispose,
@@ -46,6 +50,7 @@ import org.netbeans.api.nbfx.content.SourceHandler;
  */
 public final class DefaultContentManager implements ContentManager {
 
+    private static final Logger LOG = Logger.getLogger(DefaultContentManager.class.getName());
     private final Object lock = new Object();
     private final Map<ContentId, Content> open = new LinkedHashMap<>();
     private final ReadOnlyObjectWrapper<Content> active = new ReadOnlyObjectWrapper<>();
@@ -53,7 +58,7 @@ public final class DefaultContentManager implements ContentManager {
 
     /** Creates a manager whose source routing uses the global lookup on each open. */
     public DefaultContentManager() {
-        this(SourceRouter::discover);
+        this(() -> List.copyOf(Lookup.getDefault().lookupAll(SourceHandler.class)));
     }
 
     DefaultContentManager(Supplier<List<SourceHandler>> sourceHandlers) {
@@ -66,8 +71,31 @@ public final class DefaultContentManager implements ContentManager {
         SourceRouter.ResolvedSource resolved = SourceRouter.open(source, sourceHandlers.get())
                 .orElseThrow(() -> new ContentCreationException(
                         "No source handler for " + source.kind().value()));
-        for (Content content : resolved.contents()) {
-            open(content);
+        List<Content> duplicates = new ArrayList<>();
+        Content primary = null;
+        synchronized (lock) {
+            for (Content content : resolved.contents()) {
+                Content existing = open.putIfAbsent(content.id(), content);
+                if (existing != null) {
+                    duplicates.add(content);
+                } else {
+                    existing = content;
+                }
+                if (primary == null) {
+                    primary = existing;
+                }
+            }
+        }
+        if (primary != null && active.get() != primary) {
+            active.set(primary);
+        }
+        for (Content duplicate : duplicates) {
+            try {
+                duplicate.dispose();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot dispose duplicate content candidate "
+                        + duplicate.id().value(), ex);
+            }
         }
     }
 

@@ -26,15 +26,25 @@ import java.util.Set;
  * a handler declares the source kinds it serves, may narrow by inspecting the source data and
  * creates one or more contents. Higher priority handlers are consulted first; a handler that
  * claims a source and then fails stops routing and reports the {@link ContentCreationException}.
+ * Every handler method runs synchronously on the caller's thread (the JavaFX Application Thread in
+ * a shell), so implementations must return promptly and leave long-running I/O to their own
+ * background work; background loading and cancellation are not part of this contract yet.
  *
  * @since 1.7
  */
 public interface SourceHandler {
 
-    /** The source kinds this handler accepts; empty means none and must not be {@code null}. */
+    /**
+     * The source kinds this handler accepts; empty means none and must not be {@code null}. A
+     * {@code null} result is treated as a handler failure while routing.
+     */
     Set<TransferKind> sourceKinds();
 
-    /** Higher-priority handlers are consulted first; ties are ordered by implementation class. */
+    /**
+     * Higher-priority handlers are consulted first; ties are ordered by implementation class. A
+     * runtime failure here is reported as a {@link ContentCreationException} with handler/source
+     * context while routing.
+     */
     default int priority() {
         return 0;
     }

@@ -36,7 +36,11 @@ public interface ContentManager {
 
     /**
      * Opens one or more contents from {@code source} through the registered source handlers and
-     * registers them. A source no handler accepts throws a {@link ContentCreationException}.
+     * registers them. The first resulting content is activated, even when another content was
+     * active; later results are registered in order. If a resulting id is already open, the
+     * existing content is reused and the newly created candidate is disposed, so a duplicate
+     * source open neither leaks nor replaces the open instance. A source no handler accepts throws
+     * a {@link ContentCreationException}.
      *
      * @param source the source to open
      * @throws ContentCreationException when no handler handles the source or the handler fails

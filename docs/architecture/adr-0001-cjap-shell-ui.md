@@ -928,10 +928,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   managers); `platform.content.DefaultContentManager` overrides it. `SourceRouter` in
   `platform.content` discovers `SourceHandler` services from the global lookup, orders them by
   priority then implementation class, filters by source kind and `canHandle`, and stops at the
-  first matching handler. The handler must return a non-empty, non-null list; null/empty results
-  and thrown `ContentCreationException`s fail deterministically without fallback. The manager opens
-  every returned content in order; no matching handler throws `ContentCreationException` naming the
-  source kind.
+  first matching handler. The handler must return a non-empty, non-null list; null/empty results,
+  throwing `priority()`/`sourceKinds()` and a null `sourceKinds()` set fail deterministically
+  without fallback. The manager opens every returned content in order, activates the first result
+  even if another content was active, and on a duplicate id reuses the open instance while
+  disposing the newly created candidate; a cleanup failure is logged without failing the opened
+  content; no matching handler throws `ContentCreationException` naming the source kind.
 - Review fixes: avoid type-specific file dependencies in the base API; make handler ordering
   deterministic by priority then implementation class; validate returned lists/nulls/duplicate ids
   so a bad handler cannot partially open content; wrap runtime handler failures in
