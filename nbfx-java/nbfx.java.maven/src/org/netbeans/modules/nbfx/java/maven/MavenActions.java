@@ -321,8 +321,9 @@ public final class MavenActions {
         String sources = build == null ? null : build.getSourceDirectory();
         MavenRunGoals.Choice choice;
         try {
-            choice = chooser.choose(name, MavenRunGoals.candidates(
-                    sources == null ? dir.resolve("src/main/java") : dir.resolve(sources)));
+            Path root = sources == null ? dir.resolve("src/main/java") : dir.resolve(sources);
+            // Looked for while the question is open, and not before it: it can take a while.
+            choice = chooser.choose(name, () -> MavenRunGoals.candidates(root));
         } catch (RuntimeException | LinkageError ex) {
             LOG.log(Level.FINE, "Nobody to ask what Run runs in " + dir, ex);
             return null;

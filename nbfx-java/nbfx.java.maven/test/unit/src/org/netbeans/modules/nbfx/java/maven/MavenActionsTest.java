@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 import org.junit.After;
@@ -68,10 +69,9 @@ public class MavenActionsTest {
     @After
     public void askAsTheApplicationDoes() {
         MavenActions.chooser = new MavenRunGoalsDialog();
-        MavenRunGoals.index = org.netbeans.modules.nbfx.java.model.MainClasses::indexed;
     }
 
-    /** The main classes offered are those the index knows, and the sources are read only where it knows none. */
+    /** The main classes offered are those the index knows, none too, and the sources are read only where it cannot tell. */
     @Test
     public void theMainClassesOfferedAreThoseOfTheIndex() throws Exception {
         Path dir = project(null, pomWith("", ""));
@@ -79,21 +79,59 @@ public class MavenActionsTest {
         Files.writeString(sources.resolve("Read.java"), "package org.example;\nclass Read {\n    static void main() {\n    }\n}\n");
         Path root = dir.resolve("src/main/java");
         List<Path> asked = new ArrayList<>();
-        MavenRunGoals.index = folder -> {
-            asked.add(folder);
-            return List.of("org.example.Known", "org.example.App$Launcher");
-        };
-        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.App$Launcher",
-                "compile exec:java -Dexec.mainClass=org.example.Known"), MavenRunGoals.candidates(root));
+        // Those of a file before those nested in one: the first is an application, not a part of one.
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Known",
+                "compile exec:java -Dexec.mainClass=org.example.Zed",
+                "compile exec:java -Dexec.mainClass=org.example.App$Launcher"),
+                MavenRunGoals.candidates(root, folder -> {
+                    asked.add(folder);
+                    return Optional.of(List.of("org.example.App$Launcher", "org.example.Zed", "org.example.Known"));
+                }));
         assertEquals(List.of(root), asked);
 
-        MavenRunGoals.index = folder -> List.of();
-        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Read"), MavenRunGoals.candidates(root));
-        MavenRunGoals.index = folder -> {
-            throw new IllegalStateException("no index");
-        };
-        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Read"), MavenRunGoals.candidates(root));
-        assertEquals("no folder, nothing asked", List.of(), MavenRunGoals.candidates(dir.resolve("none")));
+        // Indexed, and no main class: that is known, and no source is read to find one.
+        assertEquals(List.of(), MavenRunGoals.candidates(root, folder -> Optional.of(List.of())));
+        // It cannot tell - being scanned, not open -, or fails: the sources are read.
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Read"),
+                MavenRunGoals.candidates(root, folder -> Optional.empty()));
+        assertEquals(List.of("compile exec:java -Dexec.mainClass=org.example.Read"),
+                MavenRunGoals.candidates(root, folder -> {
+                    throw new IllegalStateException("no index");
+                }));
+        assertEquals("no folder, nothing asked", List.of(), MavenRunGoals.candidates(dir.resolve("none"), folder -> {
+            throw new AssertionError("not asked");
+        }));
+
+        // No more than twenty, and the nested ones are those left out.
+        List<String> many = new ArrayList<>();
+        for (int i = 10; i < 40; i++) {
+            many.add("org.example.Outer$N" + i);
+        }
+        many.add("org.example.Top");
+        List<String> offered = MavenRunGoals.candidates(root, folder -> Optional.of(many));
+        assertEquals(20, offered.size());
+        assertEquals("compile exec:java -Dexec.mainClass=org.example.Top", offered.get(0));
+
+        // Read as text, it stops when nobody waits for it any more.
+        Thread.currentThread().interrupt();
+        try {
+            assertEquals(List.of(), MavenRunGoals.scanned(root));
+        } finally {
+            assertTrue("and leaves the thread as it was told", Thread.interrupted());
+        }
+    }
+
+    /** What is written for Run and is no phase, no goal and no option is told before it runs. */
+    @Test
+    public void aWordThatIsNoPhaseAndNoGoalIsTold() {
+        assertEquals(List.of(), MavenRunGoals.unknown(MavenRunGoals.split(
+                "clean compile exec:java -Dexec.mainClass=org.example.Main -Pdemo -P other -pl app -q")));
+        assertEquals(List.of(), MavenRunGoals.unknown(List.of("org.codehaus.mojo:exec-maven-plugin:3.5.0:java",
+                "org.springframework.boot:spring-boot-maven-plugin:run", "javafx:run", "verify", "-f", "other.xml")));
+        assertEquals(List.of("asdfadsf"), MavenRunGoals.unknown(List.of("asdfadsf")));
+        assertEquals(List.of("complie", "exec:", "a:b:c:d:e"),
+                MavenRunGoals.unknown(List.of("complie", "exec:", "package", "a:b:c:d:e", "-X")));
+        assertEquals("nothing written, nothing to tell", List.of(), MavenRunGoals.unknown(null));
     }
 
     @Test
@@ -346,7 +384,8 @@ public class MavenActionsTest {
         List<String> asked = new ArrayList<>();
         try {
             MavenActions.chooser = (name, candidates) -> {
-                asked.add(name + " " + candidates);
+                // Not looked for before the question: only when it asks for them.
+                asked.add(name + " " + candidates.get());
                 return new MavenRunGoals.Choice(List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main"), false);
             };
             assertEquals(List.of("compile", "exec:java", "-Dexec.mainClass=org.example.Main"),

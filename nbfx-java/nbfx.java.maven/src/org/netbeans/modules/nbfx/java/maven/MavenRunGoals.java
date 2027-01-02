@@ -25,8 +25,13 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -58,14 +63,18 @@ final class MavenRunGoals {
     interface Chooser {
 
         /**
-         * Called off the user interface thread, and answers once the user did.
+         * Called off the user interface thread, and answers once the user did. The question
+         * does not wait for what there is to offer: it is asked at once, and {@code candidates}
+         * is asked meanwhile, off the user interface thread - its thread is interrupted when
+         * the question is answered or withdrawn first.
          *
          * @param name       the name of the project, for the question
-         * @param candidates what there is to offer, each as the user would type it after {@code mvn}
+         * @param candidates gives what there is to offer, each as the user would type it after
+         *                   {@code mvn}; it may take a while
          * @return the choice, or {@code null} when the user chose nothing
          * @throws IllegalStateException when there is nobody to ask: no user interface
          */
-        Choice choose(String name, List<String> candidates);
+        Choice choose(String name, Supplier<List<String>> candidates);
     }
 
     private static final Logger LOG = Logger.getLogger(MavenRunGoals.class.getName());
@@ -115,38 +124,90 @@ final class MavenRunGoals {
         return goals == null ? "" : Arguments.format(goals);
     }
 
-    /** The main classes of a source root that the index of the Java sources knows; another one in tests. */
-    static volatile Function<Path, List<String>> index = MainClasses::indexed;
+    /** The phases of the lifecycles of Maven, those of Maven 4 too: what a word with no colon can be. */
+    private static final Set<String> PHASES = Set.of("pre-clean", "clean", "post-clean",
+            "validate", "initialize", "generate-sources", "process-sources", "generate-resources",
+            "process-resources", "compile", "process-classes", "generate-test-sources", "process-test-sources",
+            "generate-test-resources", "process-test-resources", "test-compile", "process-test-classes", "test",
+            "prepare-package", "package", "pre-integration-test", "integration-test", "post-integration-test",
+            "verify", "install", "deploy", "pre-site", "site", "post-site", "site-deploy",
+            "all", "each", "ready", "sources", "resources", "test-sources", "test-resources", "unit-test");
+
+    /** The options of {@code mvn} whose value is the next word. */
+    private static final Set<String> WITH_VALUE = Set.of("-P", "--activate-profiles", "-pl", "--projects",
+            "-f", "--file", "-s", "--settings", "-gs", "--global-settings", "-t", "--toolchains",
+            "-gt", "--global-toolchains", "-T", "--threads", "-rf", "--resume-from", "-l", "--log-file",
+            "-b", "--builder", "-D", "--define", "--color", "-itr", "--ignore-transitive-repositories");
+
+    /**
+     * The words of {@code goals} that Maven will not know what to do with: one that is no
+     * option, no value of one, no goal of a plugin - {@code prefix:goal}, or with the group, the
+     * artifact and perhaps the version of the plugin - and no phase of a lifecycle. Whether a
+     * plugin has the goal is not known here, and a build can add phases of its own: it is what
+     * to warn of before it runs, and not what forbids it.
+     */
+    static List<String> unknown(List<String> goals) {
+        List<String> unknown = new ArrayList<>();
+        if (goals == null) {
+            return unknown;
+        }
+        boolean value = false;
+        for (String word : goals) {
+            if (value) {
+                value = false;
+            } else if (word.startsWith("-")) {
+                value = WITH_VALUE.contains(word);
+            } else if (word.contains(":")) {
+                String[] parts = word.split(":", -1);
+                if (parts.length > 4 || Arrays.stream(parts).anyMatch(String::isBlank)) {
+                    unknown.add(word);
+                }
+            } else if (!PHASES.contains(word)) {
+                unknown.add(word);
+            }
+        }
+        return unknown;
+    }
 
     /**
      * What to offer for the project whose sources are in {@code sources}: a line for each class
      * with a {@code main} method there, which runs it with the exec plugin - Maven finds that
-     * plugin by its prefix, in the POM or not. The classes are those the index of the Java
-     * sources knows, which costs no reading of them; where it knows none - the sources are being
-     * scanned, or their project is not open - they are {@linkplain #scanned read}. No more than
-     * {@value #MAX_CANDIDATES} lines are offered: in a project with more, the user writes theirs.
+     * plugin by its prefix, in the POM or not. The classes are those the Java support of the IDE
+     * knows, none where it knows there is none; only where it cannot tell - the sources are
+     * being scanned, or their project is not open - they are {@linkplain #scanned read}. The
+     * classes of a file come before those nested in another, so that the first line is an
+     * application and not a part of one, and no more than {@value #MAX_CANDIDATES} lines are
+     * offered: in a project with more, the user writes theirs.
+     * <p>
+     * It can take a while, either way: it is not for the JavaFX thread, and the question is not
+     * to wait for it - see {@link Chooser}.
      */
     static List<String> candidates(Path sources) {
+        return candidates(sources, MainClasses::indexed);
+    }
+
+    /** As {@link #candidates(Path)}, with what knows the main classes of a source root. */
+    static List<String> candidates(Path sources, Function<Path, Optional<List<String>>> index) {
         if (!Files.isDirectory(sources)) {
             return new ArrayList<>();
         }
-        List<String> known;
+        Optional<List<String>> known;
         try {
             known = index.apply(sources);
         } catch (RuntimeException | LinkageError ex) {
             LOG.log(Level.FINE, "No index of " + sources, ex);
-            known = List.of();
+            known = Optional.empty();
         }
         if (known.isEmpty()) {
             return scanned(sources);
         }
+        List<String> types = new ArrayList<>(known.get());
+        // Those of a file first, then those nested in one; each by name.
+        types.sort(Comparator.comparing((String type) -> type.contains("$")).thenComparing(Comparator.naturalOrder()));
         List<String> candidates = new ArrayList<>();
-        for (String type : known) {
-            if (candidates.size() < MAX_CANDIDATES) {
-                candidates.add("compile exec:java -Dexec.mainClass=" + type);
-            }
+        for (String type : types.subList(0, Math.min(MAX_CANDIDATES, types.size()))) {
+            candidates.add("compile exec:java -Dexec.mainClass=" + type);
         }
-        candidates.sort(null);
         return candidates;
     }
 
@@ -160,6 +221,10 @@ final class MavenRunGoals {
         List<String> candidates = new ArrayList<>();
         try (Stream<Path> files = Files.walk(sources)) {
             for (Path file : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".java")).limit(MAX_FILES)::iterator) {
+                if (Thread.currentThread().isInterrupted()) {
+                    // Nobody waits for them any more: the question was answered, or taken back.
+                    break;
+                }
                 String name = file.getFileName().toString();
                 if (candidates.size() >= MAX_CANDIDATES || name.equals("module-info.java") || name.equals("package-info.java")) {
                     continue;
