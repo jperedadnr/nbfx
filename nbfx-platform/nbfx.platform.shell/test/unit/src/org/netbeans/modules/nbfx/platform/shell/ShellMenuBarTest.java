@@ -415,6 +415,26 @@ public class ShellMenuBarTest {
                     assertEquals(1, ran[0]);
                     assertTrue(ShellMenuBar.takenBySystemMenuBar(pressed(javafx.scene.input.KeyCode.UP, true, false)));
                     assertTrue(ShellMenuBar.takenBySystemMenuBar(pressed(javafx.scene.input.KeyCode.F3, false, false)));
+
+                    // In a scene it listens for them, and no longer once disposed there: the
+                    // scene of a window can outlive the bar.
+                    keys.setAccelerator("test.static",
+                            javafx.scene.input.KeyCombination.keyCombination("Shift+Enter"));
+                    javafx.scene.layout.Pane content = new javafx.scene.layout.Pane();
+                    javafx.scene.Scene scene = new javafx.scene.Scene(content);
+                    bar.listenTo(scene);
+                    javafx.event.Event.fireEvent(content, pressed(javafx.scene.input.KeyCode.ENTER, true, false));
+                    assertEquals(2, ran[0]);
+                    javafx.scene.Scene other = new javafx.scene.Scene(new javafx.scene.layout.Pane());
+                    bar.listenTo(other);
+                    javafx.event.Event.fireEvent(content, pressed(javafx.scene.input.KeyCode.ENTER, true, false));
+                    assertEquals("not in the scene it left", 2, ran[0]);
+                    bar.dispose();
+                    javafx.event.Event.fireEvent(other.getRoot(), pressed(javafx.scene.input.KeyCode.ENTER, true, false));
+                    assertEquals("not once disposed", 2, ran[0]);
+                    bar.listenTo(other);
+                    javafx.event.Event.fireEvent(other.getRoot(), pressed(javafx.scene.input.KeyCode.ENTER, true, false));
+                    assertEquals("and not set again afterwards", 2, ran[0]);
                 } finally {
                     bar.dispose();
                 }

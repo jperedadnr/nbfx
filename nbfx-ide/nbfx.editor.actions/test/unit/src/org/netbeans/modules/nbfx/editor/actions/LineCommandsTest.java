@@ -56,6 +56,7 @@ public class LineCommandsTest {
     private static final class Probe {
         final List<String> did = new ArrayList<>();
         final ReadOnlyBooleanWrapper editable = new ReadOnlyBooleanWrapper(true);
+        final ReadOnlyBooleanWrapper focused = new ReadOnlyBooleanWrapper(true);
         final BooleanProperty highlight = new SimpleBooleanProperty(true);
         boolean comments = true;
 
@@ -63,6 +64,7 @@ public class LineCommandsTest {
                 EditorDocument.class.getClassLoader(), new Class<?>[] {EditorDocument.class},
                 (proxy, method, arguments) -> switch (method.getName()) {
                     case "editableProperty" -> editable.getReadOnlyProperty();
+                    case "textFocusedProperty" -> focused.getReadOnlyProperty();
                     case "searchHighlightProperty" -> highlight;
                     case "canComment" -> comments;
                     case "shiftLeft", "shiftRight", "comment", "uncomment" -> {
@@ -175,6 +177,30 @@ public class LineCommandsTest {
             command.run();
         }
         assertEquals(List.of("SELECT_IDENTIFIER"), probe.did);
+
+        // The focus somewhere else in the window - a terminal, the field of a search -: the
+        // keys are of what has it, and none of these is there, for its item to take them.
+        probe.did.clear();
+        probe.editable.set(true);
+        assertFalse(commands.get(5).disabledProperty().get());
+        probe.focused.set(false);
+        for (Command command : commands) {
+            assertTrue(command.getText(), command.disabledProperty().get());
+            command.run();
+        }
+        assertEquals(List.of(), probe.did);
+        probe.focused.set(true);
+        assertFalse("back in the text", commands.get(5).disabledProperty().get());
+
+        // Of the active document: another one, with the focus elsewhere.
+        Probe other = new Probe();
+        other.focused.set(false);
+        active.set(other.document);
+        assertTrue(commands.get(5).disabledProperty().get());
+        other.focused.set(true);
+        assertFalse(commands.get(5).disabledProperty().get());
+        commands.get(5).run();
+        assertEquals(List.of("DELETE_LINE"), other.did);
     }
 
     @Test

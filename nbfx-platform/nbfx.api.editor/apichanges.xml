@@ -39,6 +39,9 @@
                 selection, starting a line and splitting one, swapping two letters, the case of
                 the selection, and selecting the identifier at the caret. One method for all of
                 them, so that another one is a constant and no new method of the document.
+                Adds <code>EditorDocument.textFocusedProperty()</code>, always
+                <code>true</code> by default: whether the text has the keyboard focus, for the
+                commands whose keys mean something else in the rest of the window.
             </description>
             <class package="org.netbeans.api.nbfx.editor" name="TextEdit"/>
             <class package="org.netbeans.api.nbfx.editor" name="EditorDocument"/>

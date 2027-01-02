@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import org.netbeans.api.nbfx.actions.KeyMap;
 import javafx.event.EventHandler;
+import javafx.scene.Scene;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
@@ -87,6 +88,10 @@ public final class ShellMenuBar {
     /** Set on the scene of a bar that is the menu bar of the system, for the keys that one leaves. */
     private final EventHandler<KeyEvent> leftBySystem = this::pressed;
 
+    /** The scene {@link #leftBySystem} is set on, to take it off when the bar is disposed in it. */
+    private Scene listened;
+    private boolean disposed;
+
     public ShellMenuBar(ShellContext context) {
         this.context = context;
         this.profile = context.profile();
@@ -136,6 +141,20 @@ public final class ShellMenuBar {
         }
     }
 
+    /**
+     * Listens in {@code scene} for the keys the menu bar of the system leaves, and no longer
+     * in the one it listened in; {@code null} to listen in none, as once disposed.
+     */
+    void listenTo(Scene scene) {
+        if (listened != null) {
+            listened.removeEventHandler(KeyEvent.KEY_PRESSED, leftBySystem);
+        }
+        listened = disposed ? null : scene;
+        if (listened != null) {
+            listened.addEventHandler(KeyEvent.KEY_PRESSED, leftBySystem);
+        }
+    }
+
     /** The built menu bar. */
     public MenuBar menuBar() {
         return menuBar;
@@ -147,6 +166,9 @@ public final class ShellMenuBar {
             keyMap.removeChangeListener(keysChanged);
         }
         keyed.clear();
+        // The scene may outlive the bar, as that of a window whose chrome is built again.
+        disposed = true;
+        listenTo(null);
         for (MenuModel model : models.values()) {
             for (DynamicEntry entry : model.dynamic()) {
                 if (entry.content() != null) {
@@ -182,14 +204,7 @@ public final class ShellMenuBar {
         bar.setUseSystemMenuBar(profile.useSystemMenuBar());
         if (profile.useSystemMenuBar()
                 && System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
-            bar.sceneProperty().addListener((obs, was, now) -> {
-                if (was != null) {
-                    was.removeEventHandler(KeyEvent.KEY_PRESSED, leftBySystem);
-                }
-                if (now != null) {
-                    now.addEventHandler(KeyEvent.KEY_PRESSED, leftBySystem);
-                }
-            });
+            bar.sceneProperty().addListener((obs, was, now) -> listenTo(now));
         }
         return bar;
     }

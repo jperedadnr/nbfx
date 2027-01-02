@@ -18,8 +18,12 @@
  */
 package org.netbeans.modules.nbfx.editor.actions;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
@@ -34,7 +38,7 @@ import org.openide.util.NbBundle;
  * The edits of the text that NetBeans has as commands of its editor, and that had none here:
  * the lines deleted, moved and copied, a line started and one split, two letters swapped, the
  * case of the selection, and the identifier at the caret selected. Each is a command of the
- * active document, in the Edit menu - the items of the menu bar are what takes the keys - and
+ * active document while its text has the keyboard focus, in the Edit menu - the items of the menu bar are what takes the keys - and
  * so in the Keymap, with the key NetBeans gives it where the key map can have that key.
  * <p>
  * Three have no key: the case, which NetBeans has on keys of two strokes (Ctrl+U, then U, L or
@@ -71,9 +75,40 @@ final class TextEditCommand extends ActiveDocumentCommand {
     private TextEditCommand(String id, KeyCombination keys, ObservableValue<EditorDocument> activeDocument,
             TextEdit edit) {
         super(id, NbBundle.getMessage(TextEditCommand.class, "CTL_" + id), keys, activeDocument,
-                // Selecting is no edit: a text that takes none has it too.
-                edit == TextEdit.SELECT_IDENTIFIER ? document -> ALWAYS : EditorDocument::editableProperty,
+                new Enabled(edit),
                 document -> document.edit(edit));
+    }
+
+    /**
+     * When an edit is there in a document: while its text has the keyboard focus, and takes
+     * edits - selecting is no edit, and a text that takes none has it too. The keys of these
+     * commands are of the text alone: Enter with Shift is of a field of a search, Control+E and
+     * Control+T of a terminal, and those have them while the focus is theirs, also where the
+     * menu bar takes keys first.
+     */
+    private static final class Enabled implements Function<EditorDocument, ReadOnlyBooleanProperty> {
+
+        private final boolean edits;
+        /** The last document asked for and what was made for it: a command is asked again and again for the active one. */
+        private WeakReference<EditorDocument> last = new WeakReference<>(null);
+        private ReadOnlyBooleanWrapper enabled;
+
+        Enabled(TextEdit edit) {
+            this.edits = edit != TextEdit.SELECT_IDENTIFIER;
+        }
+
+        @Override
+        public ReadOnlyBooleanProperty apply(EditorDocument document) {
+            if (!edits) {
+                return document.textFocusedProperty();
+            }
+            if (last.get() != document) {
+                enabled = new ReadOnlyBooleanWrapper();
+                enabled.bind(document.textFocusedProperty().and(document.editableProperty()));
+                last = new WeakReference<>(document);
+            }
+            return enabled.getReadOnlyProperty();
+        }
     }
 
     /** The commands, for the active document given. */

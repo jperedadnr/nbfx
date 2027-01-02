@@ -105,8 +105,10 @@ final class TextEdits {
                 }
                 String text = text(lines, min, to);
                 String cased = cased(edit, text);
-                if (cased.equals(text) && !collapsed) {
-                    yield null;
+                if (cased.equals(text)) {
+                    // Nothing to change: no edit to undo. With no selection the caret still
+                    // goes on, to the next character.
+                    yield collapsed ? new Change(to, to, "", to, to) : null;
                 }
                 // One character with no selection: the caret goes on, to do the next one.
                 yield new Change(min, to, cased, collapsed ? to : min, to);

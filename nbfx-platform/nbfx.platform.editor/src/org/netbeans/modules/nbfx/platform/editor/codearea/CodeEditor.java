@@ -738,6 +738,11 @@ public class CodeEditor implements EditorDocument {
     }
 
     @Override
+    public ReadOnlyBooleanProperty textFocusedProperty() {
+        return codeArea.focusedProperty();
+    }
+
+    @Override
     public void edit(TextEdit edit) {
         if (edit == TextEdit.SELECT_IDENTIFIER) {
             WordSelectionSupport.selectIdentifier(codeArea);
@@ -755,7 +760,9 @@ public class CodeEditor implements EditorDocument {
         if (change == null) {
             return;
         }
-        codeArea.replaceText(textPos(change.from()), textPos(change.to()), change.text());
+        if (!change.from().equals(change.to()) || !change.text().isEmpty()) {
+            codeArea.replaceText(textPos(change.from()), textPos(change.to()), change.text());
+        }
         codeArea.select(textPos(change.anchor()), textPos(change.caret()));
     }
 

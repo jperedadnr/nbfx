@@ -137,5 +137,9 @@ public class TextEditsTest {
         assertNull(after(TextEdit.TO_UPPER_CASE, "abc|"));
         // Nothing to change: no edit to undo.
         assertNull(after(TextEdit.TO_UPPER_CASE, "[ABC]"));
+        Change none = TextEdits.of(TextEdit.TO_UPPER_CASE, List.of("Abc"), new Pos(0, 0), new Pos(0, 0));
+        assertEquals("the caret goes on all the same", new Pos(0, 1), none.caret());
+        assertEquals("and nothing is replaced", none.from(), none.to());
+        assertEquals("", none.text());
     }
 }

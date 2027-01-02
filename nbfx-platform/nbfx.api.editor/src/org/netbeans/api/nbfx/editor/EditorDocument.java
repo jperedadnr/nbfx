@@ -24,6 +24,7 @@ import java.io.IOException;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyDoubleWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleLongProperty;
@@ -51,6 +52,9 @@ import org.openide.util.lookup.Lookups;
 public interface EditorDocument extends Lookup.Provider {
 
     /** What {@link #topParagraphProperty()} is for a document that tells no top line: always zero. */
+    /** What {@link #textFocusedProperty()} has by default: always {@code true}. */
+    ReadOnlyBooleanProperty TEXT_FOCUSED = new ReadOnlyBooleanWrapper(true).getReadOnlyProperty();
+
     ObservableValue<Number> NO_TOP_PARAGRAPH = new ReadOnlyDoubleWrapper(0).getReadOnlyProperty();
 
 
@@ -182,6 +186,19 @@ public interface EditorDocument extends Lookup.Provider {
      * @return the read-only editable property
      */
     ReadOnlyBooleanProperty editableProperty();
+
+    /**
+     * Whether the text of this document has the keyboard focus: what is typed goes to it. A
+     * command whose keys mean something else in another part of the window - Enter with Shift
+     * in a field, Control+E in a terminal - follows it, and is there only while the text is
+     * typed in. The default implementation returns a property that is always {@code true}.
+     *
+     * @return the read-only property
+     * @since 1.21
+     */
+    default ReadOnlyBooleanProperty textFocusedProperty() {
+        return TEXT_FOCUSED;
+    }
 
     /**
      * Whether what is not saved in this document can be saved by now: what who closes it asks
