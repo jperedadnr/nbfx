@@ -47,7 +47,7 @@ import static org.junit.Assert.assertTrue;
 public class KeyMapOptionsPanelTest {
 
     /** The commands there are. */
-    public static final class Registry implements ActionRegistry {
+    public static class Registry implements ActionRegistry {
 
         @Override
         public void register(Command command) {
@@ -246,6 +246,91 @@ public class KeyMapOptionsPanelTest {
             table.getSortOrder().setAll(List.of(table.getColumns().get(2)));
             table.sort();
             assertEquals(List.of("Edit", "File", "Files", "Git", "Other", "Other"), column(table, 2));
+            return null;
+        });
+    }
+
+    /** Two commands that have the same keys as they are given: Save, and the Save As of the Output. */
+    public static final class Shared extends Registry {
+
+        @Override
+        public Collection<Command> getCommands() {
+            RunnableCommand save = new RunnableCommand("save", "Save",
+                    KeyCombination.keyCombination("Shortcut+S"), () -> { });
+            save.setCategory("File");
+            RunnableCommand saveAs = new RunnableCommand("outputSaveAs", "Output: Save As...",
+                    KeyCombination.keyCombination("Shortcut+S"), () -> { });
+            saveAs.setCategory("Output");
+            return List.of(save, saveAs);
+        }
+    }
+
+    @Test
+    public void theKeysACommandHasPressedAgainChangeNothing() throws Exception {
+        MockServices.setServices(Shared.class, Keys.class);
+        JavaFxTestSupport.onFx(() -> {
+            KeyMapOptionsPanel panel = new KeyMapOptionsPanel();
+            TableView<Command> table = panel.commandTable();
+            Command save = select(table, "Save");
+            Command saveAs = table.getItems().stream().filter(c -> c != save).findFirst().orElseThrow();
+
+            // Another has them too, as it is given: they are not asked of it.
+            panel.shortcutField().fireEvent(press(KeyCode.S, false, true));
+            assertFalse(panel.conflictLabel().isVisible());
+            assertTrue("as the command gives it still", panel.resetButton().isDisabled());
+            assertEquals(SAVE_KEYS, panel.shortcutField().getText());
+            panel.apply();
+            assertTrue("nothing to keep", Keys.KEPT.isEmpty());
+            assertEquals(KeyCombination.keyCombination("Shortcut+S"), panel.shown(saveAs));
+
+            // Other keys asked and not taken are given up by pressing its own.
+            panel.shortcutField().fireEvent(press(KeyCode.F2, false, false));
+            panel.apply();
+            KeyCombination f2 = KeyCombination.keyCombination("F2");
+            assertEquals(Map.of("save", f2), Keys.KEPT);
+            select(table, "Output: Save As...");
+            panel.shortcutField().fireEvent(press(KeyCode.F2, false, false));
+            assertTrue("F2 is of Save now", panel.conflictLabel().isVisible());
+            panel.shortcutField().fireEvent(press(KeyCode.S, false, true));
+            assertFalse(panel.conflictLabel().isVisible());
+            assertEquals(SAVE_KEYS, panel.shortcutField().getText());
+            panel.apply();
+            assertEquals("Save keeps what it was given", Map.of("save", f2), Keys.KEPT);
+            return null;
+        });
+    }
+
+    @Test
+    public void escapeNeverClearsTheShortcutOfACommand() throws Exception {
+        MockServices.setServices(Registry.class, Keys.class);
+        JavaFxTestSupport.onFx(() -> {
+            KeyMapOptionsPanel panel = new KeyMapOptionsPanel();
+            TableView<Command> table = panel.commandTable();
+            // What the dialog is told of: the keys the field leaves.
+            List<KeyCode> left = new java.util.ArrayList<>();
+            panel.shortcutField().addEventHandler(KeyEvent.KEY_PRESSED, event -> left.add(event.getCode()));
+
+            // A command with keys, and none asked: Escape is the dialog's, and its keys stay.
+            Command save = select(table, "Save");
+            panel.shortcutField().fireEvent(press(KeyCode.ESCAPE, false, false));
+            assertEquals(KeyCombination.keyCombination("Shortcut+S"), panel.shown(save));
+            assertEquals(SAVE_KEYS, panel.shortcutField().getText());
+            assertEquals(List.of(KeyCode.ESCAPE), left);
+            panel.apply();
+            assertTrue("nothing was changed", Keys.KEPT.isEmpty());
+
+            // Keys of another asked: Escape gives them up, here, and the keys it had stay.
+            panel.shortcutField().fireEvent(press(KeyCode.C, false, true));
+            assertTrue(panel.conflictLabel().isVisible());
+            panel.shortcutField().fireEvent(press(KeyCode.ESCAPE, false, false));
+            assertFalse(panel.conflictLabel().isVisible());
+            assertEquals(KeyCombination.keyCombination("Shortcut+S"), panel.shown(save));
+            assertEquals("not left to the dialog", List.of(KeyCode.ESCAPE), left);
+
+            // Backspace is what clears, as Clear does.
+            panel.shortcutField().fireEvent(press(KeyCode.BACK_SPACE, false, false));
+            assertNull(panel.shown(save));
+            assertEquals("", panel.shortcutField().getText());
             return null;
         });
     }
