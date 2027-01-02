@@ -783,6 +783,8 @@ public class ThemeManagerTest {
                 + "    -nbfx-accent: #112233;\n"
                 + "}\n");
         try {
+            Pane scopeRoot = new Pane();
+            AtomicReference<ThemeScope> scopeRef = new AtomicReference<>();
             JavaFxTestSupport.onFx(() -> {
                 ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
                 assertNotNull(manager);
@@ -791,24 +793,38 @@ public class ThemeManagerTest {
                 Theme theme = manager.theme().getValue();
                 assertEquals(id, theme.id());
                 assertEquals("#112233", theme.tokens().value("-nbfx-accent").orElseThrow());
+                ThemeScope scope = manager.createScope(scopeRoot);
+                scopeRef.set(scope);
+                assertEquals("#112233", scope.tokens().value("-nbfx-accent").orElseThrow());
                 return null;
             });
             Files.writeString(themeFile, ".root, .nbfx-theme-scope {\n"
                     + "    -nbfx-accent: #445566;\n"
                     + "}\n");
             String observed = null;
+            String scopeObserved = null;
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (System.nanoTime() < deadline) {
-                observed = JavaFxTestSupport.onFx(() -> Lookup.getDefault()
-                        .lookup(ThemeManager.class).theme().getValue().tokens()
-                        .value("-nbfx-accent").orElse(null));
-                if ("#445566".equals(observed)) {
+                String[] values = JavaFxTestSupport.onFx(() -> new String[] {
+                    Lookup.getDefault().lookup(ThemeManager.class).theme().getValue()
+                            .tokens().value("-nbfx-accent").orElse(null),
+                    scopeRef.get().tokens().value("-nbfx-accent").orElse(null)
+                });
+                observed = values[0];
+                scopeObserved = values[1];
+                if ("#445566".equals(observed) && "#445566".equals(scopeObserved)) {
                     break;
                 }
                 Thread.sleep(100);
             }
             assertEquals("editing the user theme refreshes its cached tokens",
                     "#445566", observed);
+            assertEquals("open scopes reapply edited user-theme tokens",
+                    "#445566", scopeObserved);
+            JavaFxTestSupport.onFx(() -> {
+                scopeRef.get().close();
+                return null;
+            });
         } finally {
             Files.deleteIfExists(themeFile);
             try (Stream<Path> paths = Files.walk(temporary)) {

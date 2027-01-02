@@ -156,8 +156,8 @@
                 Adds <code>ContentSource</code> (transfer kind plus source data lookup) and
                 <code>SourceHandler</code> (source kinds, priority, handling test and content
                 creation). <code>ContentManager.open(ContentSource)</code> opens content through
-                registered source handlers; the platform manager routes files, URIs, text,
-                multi-file and product/transfer sources without requiring a file in base content.
+                registered source handlers; the platform manager routes any source kind for which
+                a handler is registered, without requiring a file in base content.
             </description>
             <class package="org.netbeans.api.nbfx.content" name="ContentSource"/>
             <class package="org.netbeans.api.nbfx.content" name="SourceHandler"/>

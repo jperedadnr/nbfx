@@ -74,6 +74,8 @@ public class NodeViewContractTest {
             public void setContextMenuBuilder(NodeContextMenuBuilder builder) {
             }
         };
+        assertEquals(view.selection(), view.selectionProperty().get());
+        view.setActivationHandler(node -> { });
         view.dispose();
         NodeViewFactory factory = kind -> view;
         MockLookup.setInstances(factory);
