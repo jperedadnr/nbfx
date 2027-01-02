@@ -1,0 +1,212 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# The unit tests on Windows: what the build workflow, on Linux, does not see - paths with drives
+# and backslashes, CR LF, programs that are .bat and .cmd files, names and links the disk refuses.
+# It builds everything from nothing and is slow, so it runs each night and when asked for, and
+# not for every pull request.
+name: windows
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # A fork has the schedule too: there it runs only when asked for.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'gluonhq/nbfx'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The clone is not in the workspace but in a folder with a short name. A test JVM gets its
+      # class path on its command line, every entry of it under this folder, and Windows takes no
+      # command line beyond 32,767 characters: see "Windows" in docs/repo-and-build.md.
+      NBFX_DIR: C:\n
+      # netbeans.osuosl.org has an AAAA record, but GitHub runners have no
+      # usable IPv6 route; without this Java tries IPv6 first and times out.
+      ANT_OPTS: >-
+        -Djava.net.preferIPv4Stack=true
+        -DdownloadBinaries.connectTimeoutMs=30000
+      # Where Maven artifacts are looked for, in order; the seeding step below puts
+      # a local folder first. Never empty: the build would have nowhere to look.
+      NBFX_BINARIES_REPOS: https://repo.maven.apache.org/maven2/
+    steps:
+      - name: JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: oracle
+          java-version: '25'
+
+      # The one of the image when it has one; else the release named here, checked against the
+      # sum Apache publishes beside it, and put on the path of the steps that follow.
+      - name: Ant
+        env:
+          ANT_VERSION: 1.10.15
+        run: |
+          if ! command -v ant.bat > /dev/null; then
+            base="https://archive.apache.org/dist/ant/binaries/apache-ant-${ANT_VERSION}-bin.tar.gz"
+            cd "$(cygpath -m "${RUNNER_TEMP}")"
+            curl --fail --location --retry 5 --retry-all-errors --output ant.tar.gz "${base}"
+            curl --fail --location --retry 5 --retry-all-errors --output ant.tar.gz.sha512 "${base}.sha512"
+            echo "$(tr -d '[:space:]' < ant.tar.gz.sha512 | cut -c1-128)  ant.tar.gz" | sha512sum -c -
+            tar -xzf ant.tar.gz
+            cygpath -w "$(pwd)/apache-ant-${ANT_VERSION}/bin" >> "${GITHUB_PATH}"
+          fi
+
+      - name: Ant version
+        shell: cmd
+        run: ant -version
+
+      # Not actions/checkout: it checks out under the workspace only. The commit of this run, and
+      # no history.
+      - name: Clone into a short folder
+        run: |
+          git init --quiet "${NBFX_DIR}"
+          cd "${NBFX_DIR}"
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --depth 1 origin "${GITHUB_SHA}"
+          git checkout --quiet FETCH_HEAD
+
+      # The build clones the submodule itself, with the long paths and the line ends it needs here.
+      - name: NetBeans submodule
+        shell: cmd
+        working-directory: ${{ env.NBFX_DIR }}
+        run: ant submodule
+
+      # hashFiles reads the workspace only, and the clone is not there.
+      - name: Cache keys
+        id: keys
+        working-directory: ${{ env.NBFX_DIR }}
+        run: |
+          binaries=$(git -C netbeans ls-files '*external/binaries-list' | sort | sed 's|^|netbeans/|' | xargs cat | sha256sum | cut -d' ' -f1)
+          gradle=$(sha256sum nbfx-java/nbfx.java.gradle/src/org/netbeans/modules/nbfx/java/gradle/api/GradleBuild.java | cut -d' ' -f1)
+          echo "binaries=${binaries}" >> "${GITHUB_OUTPUT}"
+          echo "gradle=${gradle}" >> "${GITHUB_OUTPUT}"
+
+      # As in the build workflow: the newest cache for this revision of the binaries lists; the
+      # run id forces a restore-key lookup, so that a later save can use a key of its content.
+      - name: Restore external binary cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.hgexternalcache
+          key: ${{ runner.os }}-${{ steps.keys.outputs.binaries }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-${{ steps.keys.outputs.binaries }}-
+
+      # As in the build workflow: Maven Central has the identical JavaHelp 2.0.05 jar.
+      - name: Seed jhall external binary
+        run: |
+          cache="${HOME}/.hgexternalcache"
+          jhall="${cache}/CA70822C47A67FC3A11670270567C2D01566DAE1-jhall-2.0_05.jar"
+          mkdir -p "$cache"
+          if [ ! -f "$jhall" ]; then
+            curl --fail --location --retry 5 --retry-all-errors \
+              --output "$jhall" \
+              https://repo.maven.apache.org/maven2/javax/help/javahelp/2.0.05/javahelp-2.0.05.jar
+          fi
+          echo "ca70822c47a67fc3a11670270567c2d01566dae1  ${jhall}" | sha1sum -c -
+
+      # As in the build workflow: the jar the harness build downloads to test its download task
+      # is given to it from the cache, in a folder laid out as a Maven repository.
+      - name: Seed a local repository for the harness download self-test
+        working-directory: ${{ env.NBFX_DIR }}
+        run: |
+          central=https://repo.maven.apache.org/maven2/
+          repos="${central}"
+          entry=$(grep -o '[0-9A-F]\{40\} [A-Za-z0-9_.-]*:[A-Za-z0-9_.-]*:[0-9A-Za-z_.-]*' netbeans/harness/apisupport.harness/build.xml | head -n 1 || true)
+          if [ -z "${entry}" ]; then
+            echo "::warning::No download self-test found in the harness build file: nothing to seed"
+          else
+            hash=${entry%% *}
+            IFS=: read -r group artifact version <<< "${entry#* }"
+            cached="${HOME}/.hgexternalcache/${hash}-${artifact}-${version}.jar"
+            if [ -f "${cached}" ]; then
+              # With slashes, and a slash before the drive: the address of a folder.
+              seed="$(cygpath -m "${RUNNER_TEMP}")/nbfx-seed-repo"
+              folder="${seed}/$(echo "${group}" | tr . /)/${artifact}/${version}"
+              mkdir -p "${folder}"
+              cp "${cached}" "${folder}/${artifact}-${version}.jar"
+              echo "${hash}  ${folder}/${artifact}-${version}.jar" | tr 'A-F' 'a-f' | sha1sum -c -
+              repos="file:///${seed}/ ${central}"
+              echo "Seeded ${artifact}-${version}.jar from the cache"
+            else
+              echo "Not in the cache: the harness self-test downloads ${artifact}-${version}.jar"
+            fi
+          fi
+          echo "NBFX_BINARIES_REPOS=${repos}" >> "${GITHUB_ENV}"
+
+      - name: Bootstrap and build the nbfx clusters
+        shell: cmd
+        working-directory: ${{ env.NBFX_DIR }}
+        run: |
+          rem HTTPS to OSUOSL is unreachable from GitHub runners; try its HTTP
+          rem endpoint. DownloadBinaries still verifies each file's SHA-1.
+          call ant -Dbinaries.server=http://netbeans.osuosl.org/binaries/ "-Dbinaries.repos=%NBFX_BINARIES_REPOS%" bootstrap || exit /b 1
+          call ant -Dbinaries.server=http://netbeans.osuosl.org/binaries/ "-Dbinaries.repos=%NBFX_BINARIES_REPOS%" build || exit /b 1
+
+      # GradleBuildTest runs a project without a wrapper, so the Tooling API fetches the default
+      # Gradle distribution. The key follows the file that holds that version.
+      - name: Cache the Gradle distribution used by GradleBuildTest
+        uses: actions/cache@v6
+        with:
+          path: ~/.gradle/wrapper/dists
+          key: ${{ runner.os }}-gradle-dist-${{ steps.keys.outputs.gradle }}
+
+      - name: Unit tests (all nbfx modules)
+        shell: cmd
+        working-directory: ${{ env.NBFX_DIR }}
+        timeout-minutes: 90
+        run: ant test
+
+      - name: Upload unit-test results
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-unit-test-results
+          path: ${{ env.NBFX_DIR }}\netbeans\**\build\test\unit\results\TEST-*.xml
+          if-no-files-found: ignore
+
+      # As in the build workflow: saved even when the build failed, under a key of its content.
+      - name: Fingerprint external binary cache
+        id: external-cache-key
+        if: always() && steps.keys.outputs.binaries != ''
+        run: |
+          cache="${HOME}/.hgexternalcache"
+          if [ -d "${cache}" ] && [ -n "$(find "${cache}" -type f -print -quit)" ]; then
+            fingerprint=$(cd "${cache}" && find . -type f -printf '%P %s\n' | sort | sha256sum | cut -d' ' -f1)
+            echo "key=${{ runner.os }}-${{ steps.keys.outputs.binaries }}-${fingerprint}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Save external binary cache
+        if: always() && steps.external-cache-key.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.hgexternalcache
+          key: ${{ steps.external-cache-key.outputs.key }}

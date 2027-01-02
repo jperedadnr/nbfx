@@ -22,10 +22,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -56,6 +62,7 @@ import org.netbeans.api.nbfx.shell.WindowContentState;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.theme.HostTheme;
@@ -63,6 +70,7 @@ import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemeTokens;
+import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -371,6 +379,210 @@ public class ShellEmbeddingTest {
                 if (!closed) {
                     embedding.close();
                 }
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void liveHostThemeUpdatesRootAndCustomWindowScopes() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            Theme dark = manager.themes().stream().filter(theme -> "dark".equals(theme.id()))
+                    .findFirst().orElseThrow();
+            Theme light = manager.themes().stream().filter(theme -> "light".equals(theme.id()))
+                    .findFirst().orElseThrow();
+            SimpleObjectProperty<Theme> property = new SimpleObjectProperty<>(dark);
+            HostTheme hostTheme = new HostTheme() {
+                @Override
+                public Theme theme() {
+                    return property.get();
+                }
+
+                @Override
+                public SimpleObjectProperty<Theme> themeProperty() {
+                    return property;
+                }
+            };
+            StackPane hostRoot = new StackPane();
+            Scene hostScene = new Scene(hostRoot, 640, 480);
+            String hostSheet = "file:/host/host-theme.css";
+            hostScene.getStylesheets().add(hostSheet);
+            String controls = resource(
+                    "org/netbeans/modules/nbfx/platform/theme/impl/controls.css");
+            String darkSheet = themeStylesheet(dark);
+            String lightSheet = themeStylesheet(light);
+
+            ShellEmbedding embedding = ShellEmbedding.open(Lookups.fixed(hostTheme));
+            boolean closed = false;
+            try {
+                hostRoot.getChildren().add(embedding.root());
+                Parent root = (Parent) embedding.root();
+                assertTrue(root.getStyleClass().contains("nbfx-theme-scope"));
+                assertTrue(root.getStylesheets().contains(controls));
+                assertTrue(root.getStylesheets().contains(darkSheet));
+
+                WindowManager windows = embedding.context().lookup().lookup(WindowManager.class);
+                DockWindow custom = windows.createCustomWindow(WindowId.of("product:window.live"),
+                        new WindowOptions(WindowKind.CUSTOM, null, "Live", null, null,
+                                false, 320, 200, true, false, null),
+                        new Content(WindowId.of("product:window.live")));
+                Scene customScene = custom.window().getScene();
+                Parent customRoot = customScene.getRoot();
+                assertTrue("custom window gets the host theme",
+                        customRoot.getStyleClass().contains("nbfx-theme-scope"));
+                assertTrue(customRoot.getStylesheets().contains(controls));
+                assertTrue(customRoot.getStylesheets().contains(darkSheet));
+
+                property.set(light);
+                assertFalse("root drops the old host theme sheet",
+                        root.getStylesheets().contains(darkSheet));
+                assertTrue(root.getStylesheets().contains(lightSheet));
+                assertFalse("custom window follows the live host theme",
+                        customRoot.getStylesheets().contains(darkSheet));
+                assertTrue(customRoot.getStylesheets().contains(lightSheet));
+                assertEquals("host scene untouched", List.of(NbfxTabPane.stylesheet(), hostSheet),
+                        hostScene.getStylesheets());
+
+                DockWindow hidden = windows.createCustomWindow(
+                        WindowId.of("product:window.hide-theme"),
+                        new WindowOptions(WindowKind.CUSTOM, null, "HideTheme", null, null,
+                                false, 320, 200, true, false, null, WindowClosePolicy.HIDE),
+                        new Content(WindowId.of("product:window.hide-theme")));
+                Parent hiddenRoot = hidden.window().getScene().getRoot();
+                assertTrue(hiddenRoot.getStylesheets().contains(lightSheet));
+                hidden.hide();
+                assertFalse("hiding a custom window closes its host theme scope",
+                        hiddenRoot.getStylesheets().contains(lightSheet));
+                assertFalse(hiddenRoot.getStyleClass().contains("nbfx-theme-scope"));
+                hidden.show();
+                assertTrue("showing again reapplies the current host theme",
+                        hiddenRoot.getStylesheets().contains(lightSheet));
+
+                property.set(dark);
+                assertTrue(customRoot.getStylesheets().contains(darkSheet));
+                embedding.close();
+                closed = true;
+                assertFalse("closing the embedding closes root scope",
+                        root.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse("closing the embedding closes custom window scope",
+                        customRoot.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse(root.getStylesheets().contains(darkSheet));
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void liveHostThemeScopesDetachedStagesDialogsAndPopups() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            Theme dark = manager.themes().stream().filter(theme -> "dark".equals(theme.id()))
+                    .findFirst().orElseThrow();
+            Theme light = manager.themes().stream().filter(theme -> "light".equals(theme.id()))
+                    .findFirst().orElseThrow();
+            SimpleObjectProperty<Theme> property = new SimpleObjectProperty<>(dark);
+            HostTheme hostTheme = new HostTheme() {
+                @Override
+                public Theme theme() {
+                    return property.get();
+                }
+
+                @Override
+                public SimpleObjectProperty<Theme> themeProperty() {
+                    return property;
+                }
+            };
+            String controls = resource(
+                    "org/netbeans/modules/nbfx/platform/theme/impl/controls.css");
+            String darkSheet = themeStylesheet(dark);
+            String lightSheet = themeStylesheet(light);
+
+            Stage hostStage = new Stage();
+            StackPane hostRoot = new StackPane();
+            Scene hostScene = new Scene(hostRoot, 640, 480);
+            hostStage.setScene(hostScene);
+            hostStage.show();
+            ShellEmbedding embedding = ShellEmbedding.open(Lookups.fixed(hostTheme));
+            boolean closed = false;
+            try {
+                hostRoot.getChildren().add(embedding.root());
+                Parent root = (Parent) embedding.root();
+
+                NbfxTabPane floating = new NbfxTabPane(PaneRole.DETACHED, PaneKind.VIEW);
+                NbfxTabPane.showDetachedPane(floating, 80, 80, 360, 240);
+                Stage detached = NbfxTabPane.stageOf(floating);
+                assertNotNull("detached stage exists", detached);
+                Parent detachedRoot = detached.getScene().getRoot();
+                assertTrue("detached stage gets the shell component sheet",
+                        detached.getScene().getStylesheets().contains(NbfxTabPane.stylesheet()));
+                assertTrue("detached stage gets the host theme",
+                        detachedRoot.getStylesheets().contains(darkSheet));
+                assertTrue(detachedRoot.getStylesheets().contains(controls));
+                assertTrue(detachedRoot.getStyleClass().contains("nbfx-theme-scope"));
+
+                Dialog<String> dialog = new Dialog<>();
+                ShellDialogSupport.install(dialog, "Host Dialog");
+                DialogPane pane = dialog.getDialogPane();
+                dialog.show();
+                assertTrue("dialog pane gets the host theme",
+                        pane.getStylesheets().contains(darkSheet));
+                assertTrue(pane.getStyleClass().contains("nbfx-theme-scope"));
+
+                ContextMenu menu = new ContextMenu(new MenuItem("Host Item"));
+                menu.show(root, Side.BOTTOM, 10, 10);
+                Scene popupScene = menu.getScene();
+                assertNotNull("popup scene exists", popupScene);
+                Parent popupRoot = popupScene.getRoot();
+                assertNotNull("popup root exists", popupRoot);
+                assertTrue("popup gets the host theme",
+                        popupRoot.getStylesheets().contains(darkSheet));
+                assertTrue(popupRoot.getStylesheets().contains(controls));
+                assertTrue(popupRoot.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse("host scene is not themed",
+                        hostScene.getStylesheets().contains(darkSheet));
+
+                property.set(light);
+                assertTrue("detached stage follows live host theme",
+                        detachedRoot.getStylesheets().contains(lightSheet));
+                assertFalse(detachedRoot.getStylesheets().contains(darkSheet));
+                assertTrue("dialog follows live host theme",
+                        pane.getStylesheets().contains(lightSheet));
+                assertFalse(pane.getStylesheets().contains(darkSheet));
+                assertTrue("popup follows live host theme",
+                        popupRoot.getStylesheets().contains(lightSheet));
+                assertFalse(popupRoot.getStylesheets().contains(darkSheet));
+
+                menu.hide();
+                assertFalse("hiding popup closes its scope",
+                        popupRoot.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse(popupRoot.getStylesheets().contains(lightSheet));
+                dialog.close();
+                javafx.stage.Window dialogWindow = pane.getScene() == null ? null
+                        : pane.getScene().getWindow();
+                if (dialogWindow != null && dialogWindow.isShowing()) {
+                    dialogWindow.hide();
+                }
+                assertFalse("hiding dialog closes its scope",
+                        pane.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse(pane.getStylesheets().contains(lightSheet));
+                NbfxTabPane.closeFloatingPane(floating, false);
+                assertFalse("closing detached window closes its scope",
+                        detachedRoot.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse(detachedRoot.getStylesheets().contains(lightSheet));
+                embedding.close();
+                closed = true;
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+                hostStage.close();
             }
             return null;
         });

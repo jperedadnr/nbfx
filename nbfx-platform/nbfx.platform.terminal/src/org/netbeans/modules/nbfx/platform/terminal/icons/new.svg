@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements.  See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership.  The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied.  See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!-- New Terminal: the console of NetBeans' term.svg (ide/dlight.terminal) with the green plus of its add.png -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" version="1.1" viewBox="0 0 16 16">
+  <defs>
+    <linearGradient id="screen" x1="8" y1="3.5" x2="8" y2="12.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#747576"/>
+      <stop offset="1" stop-color="#424446"/>
+    </linearGradient>
+    <linearGradient id="plusEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#259700"/><stop offset="1" stop-color="#0C6600"/>
+    </linearGradient>
+    <linearGradient id="plus" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E8F8DE"/><stop offset="1" stop-color="#B7F17C"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect fill="#e8e8e8" x=".5" y="1.5" width="15" height="13"/>
+    <path fill="#939393" d="M15,2v12H1V2h14M16,1H0v14h16V1h0Z"/>
+  </g>
+  <g>
+    <rect fill="url(#screen)" x="2.5" y="3.5" width="11" height="9" rx=".5" ry=".5"/>
+    <path fill="#5d5f61" d="M13,4v8H3V4h10M13,3H3c-.552,0-1,.448-1,1v8c0,.552.448,1,1,1h10c.552,0,1-.448,1-1V4c0-.552-.448-1-1-1h0Z"/>
+  </g>
+  <rect fill="#fdfdfd" x="6" y="6" width="2" height="1"/>
+  <polygon fill="#fdfdfd" points="5.207 5.5 3.707 4 3 4 3 4.707 3.793 5.5 3 6.293 3 7 3.707 7 5.207 5.5"/>
+  <path d="M10 8 H14 V10 H16 V14 H14 V16 H10 V14 H8 V10 H10 Z" fill="url(#plusEdge)"/>
+  <path d="M11 9 H13 V11 H15 V13 H13 V15 H11 V13 H9 V11 H11 Z" fill="url(#plus)"/>
+</svg>

@@ -22,6 +22,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.junit.Assume;
 import org.junit.Test;
 
 /** Verifies the folder comparison the tree search runs after file events, when folders may be gone. */
@@ -46,7 +47,12 @@ public class TreeNavTest {
     public void foldersOnTheDiskAreTheSameThroughALink() throws Exception {
         Path root = Files.createTempDirectory("nbfx-tree-nav").toRealPath();
         Path folder = Files.createDirectory(root.resolve("src"));
-        Path link = Files.createSymbolicLink(root.resolve("link"), folder);
+        Path link = root.resolve("link");
+        try {
+            Files.createSymbolicLink(link, folder);
+        } catch (java.io.IOException | UnsupportedOperationException ex) {
+            Assume.assumeNoException("no links to make here", ex);
+        }
 
         assertTrue(TreeNav.isSameFolder(folder, link));
         assertFalse(TreeNav.isSameFolder(folder, root));

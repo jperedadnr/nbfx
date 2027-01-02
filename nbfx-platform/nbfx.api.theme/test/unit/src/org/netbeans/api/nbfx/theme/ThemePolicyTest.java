@@ -51,6 +51,18 @@ public class ThemePolicyTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new ThemePolicy("p", "light", ThemeMode.LIGHT, true,
                         List.of("teal", "teal")));
+
+        ThemePolicy single = new ThemePolicy("p", "light", ThemeMode.SYSTEM, true, List.of());
+        assertTrue(single.alternateDefaultTheme() == null);
+        ThemePolicy paired = new ThemePolicy("p", "light", ThemeMode.SYSTEM, true, List.of(),
+                "dark");
+        assertEquals("dark", paired.alternateDefaultTheme());
+        assertThrows(IllegalArgumentException.class,
+                () -> new ThemePolicy("p", "light", ThemeMode.SYSTEM, true, List.of(),
+                        "light"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ThemePolicy("p", "light", ThemeMode.SYSTEM, true, List.of(),
+                        "dark theme"));
     }
 
     @Test

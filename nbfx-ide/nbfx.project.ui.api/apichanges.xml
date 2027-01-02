@@ -41,6 +41,41 @@
             </description>
             <class package="org.netbeans.modules.nbfx.project.ui.api" name="NewFilePageProvider"/>
         </change>
+        <change id="newfile.pages">
+            <api name="nbfx_project_ui_api"/>
+            <summary>A project type gives New File the page of its kinds of files.</summary>
+            <version major="1" minor="5"/>
+            <date day="30" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>NewFilePageProvider</code>, registered as a service, with
+                <code>NewFilePage</code>, <code>NewFilePlace</code> and <code>NewFileTask</code>:
+                the page New File shows for the templates a provider handles - for Java, the
+                one with the source root and the package - in the place of its own, which asks
+                for a name and a folder.
+            </description>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="NewFilePageProvider"/>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="NewFilePage"/>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="NewFilePlace"/>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="NewFileTask"/>
+        </change>
+        <change id="runsasprocesses">
+            <api name="nbfx_project_ui_api"/>
+            <summary>A project type says whether a command runs as processes, and so can run in a terminal.</summary>
+            <version major="1" minor="5"/>
+            <date day="28" month="12" year="2026"/>
+            <author login="jpereda"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>BuildActionProvider.runsAsProcesses(String)</code>, a default method
+                that says no. A project type whose tool runs from the command line says yes, and
+                its <em>Run</em> is then given the terminal of the application, where the
+                program reads what is typed; one that runs its tool inside the IDE keeps the
+                Output window.
+            </description>
+            <class package="org.netbeans.modules.nbfx.project.ui.api" name="BuildActionProvider"/>
+        </change>
         <change id="canshowproperties">
             <api name="nbfx_project_ui_api"/>
             <summary>The properties of a project are offered only where there are some to show.</summary>

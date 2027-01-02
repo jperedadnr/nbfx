@@ -18,10 +18,13 @@
  */
 package org.netbeans.modules.nbfx.ide.vcs;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Platform;
@@ -49,7 +52,8 @@ import org.openide.util.LookupListener;
  * removed meanwhile in a terminal is seen then. The repository is read when the selection is in
  * another one, when the IDE gets the focus, when the state of its files changes and after a
  * command is done ({@link GitRepositoryReads}); until it is read, a command is enabled as in any
- * repository, and says what is missing when chosen.
+ * repository, and says what is missing when chosen. The state of the files of another repository
+ * ({@link GitStatusCache}) has the selection looked at again, and reads nothing.
  * <p>
  * The one of the commands ({@link #getDefault()}) lives as long as the IDE, as the provider of
  * the commands does, and what it listens to is never taken back; one made for less,
@@ -61,7 +65,8 @@ import org.openide.util.LookupListener;
 final class GitSelection {
 
     private static final Logger LOG = Logger.getLogger(GitSelection.class.getName());
-    private static final GitSelection DEFAULT = new GitSelection(GitRepositoryReads.getDefault());
+    private static final GitSelection DEFAULT = new GitSelection(GitRepositoryReads.getDefault(),
+            GitStatusCache.getDefault());
 
     private final ReadOnlyBooleanWrapper unversioned = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper nothingToDiff = new ReadOnlyBooleanWrapper(true);
@@ -72,6 +77,8 @@ final class GitSelection {
     private final ReadOnlyBooleanWrapper nothingToAnnotate = new ReadOnlyBooleanWrapper(true);
     private final ReadOnlyBooleanWrapper annotated = new ReadOnlyBooleanWrapper(false);
     private final GitRepositoryReads reads;
+    /** Whose changes are followed: the state of the files of the repositories. */
+    private final GitStatusCache cache;
     /** Held: a result that is not is collected, and its listener with it. */
     private final List<Lookup.Result<?>> results = new ArrayList<>();
     private final LookupListener listener = event -> refresh();
@@ -80,18 +87,30 @@ final class GitSelection {
     private final LookupListener contextCame = event -> listen();
     private ObservableList<OpenProject> projects;
     private final ListChangeListener<OpenProject> projectsListener = change -> refresh();
-    private final Runnable statusListener = this::reread;
+    private final Consumer<Path> statusListener = this::changed;
     private final Runnable annotationsListener = this::refresh;
     /** Stops looking again when a window is focused; FX thread. */
     private Runnable unfocus;
     private boolean listening;
     private volatile boolean disposed;
-    /** The working tree last told of; FX thread. */
-    private Path tree;
+    /** The working tree last told of; written on the FX thread. */
+    private volatile Path tree;
 
-    /** One of its own, for tests, with what reads a repository: the commands have {@link #getDefault()}. */
+    /**
+     * One of its own, for tests, with what reads a repository and the cache of the IDE: the
+     * commands have {@link #getDefault()}.
+     */
     GitSelection(GitRepositoryReads reads) {
+        this(reads, GitStatusCache.getDefault());
+    }
+
+    /**
+     * As the other, told of the files that change by {@code cache}: with one of its own, a test is
+     * told nothing of the repositories the cache of the IDE keeps from the tests before it.
+     */
+    GitSelection(GitRepositoryReads reads, GitStatusCache cache) {
         this.reads = reads;
+        this.cache = cache;
     }
 
     static GitSelection getDefault() {
@@ -157,11 +176,47 @@ final class GitSelection {
     }
 
     private void look(boolean again) {
+        onFx(() -> lookNow(again));
+    }
+
+    /**
+     * The files of the repository in {@code root} changed, or with {@code null} those of any: the
+     * repository selected is read again if it may be that one. Another one changes nothing it
+     * has, and the selection is only looked at again - it may be in another working tree now.
+     * From any thread.
+     */
+    private void changed(Path root) {
+        // Off the FX thread as a rule: the comparison may look at the disk.
+        boolean own = root == null || sameTree(root, tree);
+        onFx(() -> lookNow(own || root.equals(tree)));
+    }
+
+    /**
+     * Whether {@code root} and {@code tree} are one working tree. The two come from different
+     * askers - the files the cache was asked about, the folder of the selected project - and
+     * may name one folder two ways: through a link, or in other capitals where the file system
+     * does not tell them apart. The file system says then; what it cannot say is not the same.
+     */
+    static boolean sameTree(Path root, Path tree) {
+        if (tree == null) {
+            return false;
+        }
+        if (root.equals(tree)) {
+            return true;
+        }
+        try {
+            return Files.isSameFile(root, tree);
+        } catch (IOException | RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private static void onFx(Runnable task) {
         try {
             if (Platform.isFxApplicationThread()) {
-                lookNow(again);
+                task.run();
             } else {
-                Platform.runLater(() -> lookNow(again));
+                Platform.runLater(task);
             }
         } catch (IllegalStateException noToolkit) {
             // Without JavaFX there is no bar to enable.
@@ -240,7 +295,7 @@ final class GitSelection {
         if (projects != null) {
             projects.addListener(projectsListener);
         }
-        GitStatusCache.getDefault().addChangeListener(statusListener);
+        cache.addRepositoryListener(statusListener);
         // Shown or taken away, also by who failed to read them.
         GitAnnotations.addListener(annotationsListener);
         try {
@@ -269,7 +324,7 @@ final class GitSelection {
             projects.removeListener(projectsListener);
             projects = null;
         }
-        GitStatusCache.getDefault().removeChangeListener(statusListener);
+        cache.removeRepositoryListener(statusListener);
         GitAnnotations.removeListener(annotationsListener);
         if (unfocus != null) {
             unfocus.run();

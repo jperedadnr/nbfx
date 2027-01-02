@@ -360,6 +360,7 @@ public class GitClientStatusTest {
 
     @Test
     public void aFileIsAddedByItsNameAsItIsWrittenWhateverCharactersItHas() throws Exception {
+        GitRefsTest.assumeNamed("a[1]*.txt");
         // To git a name with a star is a pattern, unless it is told to take it as written.
         write("a[1]*.txt", "new\n");
         write("a1x.txt", "new\n");
@@ -456,6 +457,7 @@ public class GitClientStatusTest {
     /** The paths the last commit changed, in order. */
     @Test
     public void commitOfTheFilesChosenCommitsThoseAndLeavesTheOthersAsTheyWere() throws Exception {
+        GitRefsTest.assumeNamed("we[i]rd *.txt");
         write("src/kept.txt", "first\n");
         write("src/moved.txt", "moved, with a text long enough for git to know it again\n");
         git("add", "-A");

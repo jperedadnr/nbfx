@@ -42,6 +42,8 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = CLEAN, path = "Menus/Build", position = 30, separatorBefore = true)
 @ActionReference(id = TEST, path = "Menus/Build", position = 40, separatorBefore = true)
 @ActionReference(id = RUN, path = "Menus/Build", position = 50, separatorBefore = true)
+@ActionReference(id = BuildCommandsProvider.RUN_IN_TERMINAL, path = "Menus/Build", position = 52)
+@ActionReference(id = BuildCommandsProvider.RUN_IN_OUTPUT, path = "Menus/Build", position = 54)
 @ActionReference(id = JAVADOC, path = "Menus/Build", position = 60, separatorBefore = true)
 final class BuildMenuRegistrations {
 

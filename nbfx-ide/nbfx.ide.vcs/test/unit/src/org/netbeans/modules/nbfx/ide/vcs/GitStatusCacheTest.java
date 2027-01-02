@@ -51,7 +51,7 @@ import static org.junit.Assert.assertTrue;
 public class GitStatusCacheTest {
 
     @Rule
-    public final TemporaryFolder temp = new TemporaryFolder();
+    public final TemporaryFolder temp = GitRefsTest.temporaryFolder();
 
     private final AtomicReference<VcsStatus> onDisk = new AtomicReference<>(VcsStatus.CLEAN);
     private final AtomicInteger reads = new AtomicInteger();

@@ -180,7 +180,7 @@ public class MavenBuildTest extends NbTestCase {
         StringBuffer text = new StringBuffer();
 
         new MavenBuildActionProvider().start(dir.toPath(), "test", output(text), progress());
-        await(text, "not available");
+        await(text, "its nbactions file maps this command to no goals");
 
         assertFalse("nothing was started: " + text, text.indexOf("$ ") >= 0);
     }

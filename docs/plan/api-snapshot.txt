@@ -5,6 +5,7 @@
 # nbfx-platform/nbfx.api.content
 # nbfx-platform/nbfx.api.docking
 # nbfx-platform/nbfx.api.editor
+# nbfx-platform/nbfx.api.execution
 # nbfx-platform/nbfx.api.layer
 # nbfx-platform/nbfx.api.layout
 # nbfx-platform/nbfx.api.nodes
@@ -16,6 +17,7 @@
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
 # nbfx-platform/nbfx.api.templates
+# nbfx-platform/nbfx.api.terminal
 # nbfx-platform/nbfx.api.theme
 # nbfx-platform/nbfx.api.views
 # nbfx-platform/nbfx.api.wizard
@@ -113,6 +115,10 @@ org.netbeans.api.nbfx.editor.SourceContext
 org.netbeans.api.nbfx.editor.SourceUtils
 org.netbeans.api.nbfx.editor.TextPosResult
 org.netbeans.api.nbfx.editor.TokenCategory
+org.netbeans.api.nbfx.execution.ExecutionDescriptor
+org.netbeans.api.nbfx.execution.ExecutionHandle
+org.netbeans.api.nbfx.execution.ExecutionOutput
+org.netbeans.api.nbfx.execution.ExecutionService
 org.netbeans.api.nbfx.icons.ThemedImageView
 org.netbeans.api.nbfx.icons.ToolIcons
 org.netbeans.api.nbfx.layer.LayerEntry
@@ -275,6 +281,8 @@ org.netbeans.api.nbfx.templates.TemplateCreator
 org.netbeans.api.nbfx.templates.TemplateIds
 org.netbeans.api.nbfx.templates.TemplateRegistry
 org.netbeans.api.nbfx.templates.TemplateRequest
+org.netbeans.api.nbfx.terminal.TerminalRun
+org.netbeans.api.nbfx.terminal.TerminalService
 org.netbeans.api.nbfx.theme.HostTheme
 org.netbeans.api.nbfx.theme.Theme
 org.netbeans.api.nbfx.theme.ThemeManager

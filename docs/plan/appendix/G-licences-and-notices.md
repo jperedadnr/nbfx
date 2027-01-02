@@ -32,7 +32,6 @@ policy; the check is mechanical (`check-licences`).
 | **JavaFX / OpenJFX** | **27** (`libs.javafx/javafx-sdk.properties`) | **GPLv2 + Classpath Exception** | ship the licence text + a notice; the CE covers linking, not relicensing; source offer for the FX modules we distribute | `libs.javafx` | M0 |
 | JavaFX `javafx.web` / WebKit | — | LGPL-2.1/BSD (WebKit) | **do not bundle** — not needed by the IDE scope (PLAN §1 non-goals) | — | — |
 | async-profiler | per decision | Apache-2.0 | NOTICE; native binaries per OS/arch | `libs.asyncprofiler.*` | M2 |
-| JLine | per decision | BSD-3-Clause | NOTICE | `libs.jline` | M0 |
 | jgit (Git) | reuse NetBeans' jgit modules | EPL-2.0 | prefer the upstream module over a new bundle | `ide.vcs.git` | M1 |
 | JaCoCo (`org.jacoco.core`) | reuse NetBeans' shipped module | EPL-2.0 | the open question in §14.3 remains: published nbfx feature vs reuse | `java.tests` | M2 |
 | nbfx source | — | Apache-2.0 | the ASF header, the same as Apache NetBeans; checked by `ant rat` | all modules | — |

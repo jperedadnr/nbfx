@@ -46,6 +46,12 @@ public final class AntBuildActionProvider implements BuildActionProvider {
         return "ant";
     }
 
+    /** Ant runs as an {@code ant} process, which the build module starts: its Run can run in a terminal. */
+    @Override
+    public boolean runsAsProcesses(String command) {
+        return true;
+    }
+
     @Override
     public String[] getSupportedActions() {
         return new String[] {

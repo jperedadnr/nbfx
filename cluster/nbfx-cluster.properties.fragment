@@ -57,6 +57,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.dialogs,\
         nbfx.api.docking,\
         nbfx.api.editor,\
+        nbfx.api.execution,\
         nbfx.api.language,\
         nbfx.api.layer,\
         nbfx.api.layout,\
@@ -71,6 +72,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.shell,\
         nbfx.api.status,\
         nbfx.api.templates,\
+        nbfx.api.terminal,\
         nbfx.api.theme,\
         nbfx.api.views,\
         nbfx.api.wizard,\
@@ -78,6 +80,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.content,\
         nbfx.platform.docking,\
         nbfx.platform.editor,\
+        nbfx.platform.execution,\
         nbfx.platform.launcher,\
         nbfx.platform.macos,\
         nbfx.platform.menus,\
@@ -89,6 +92,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.shell,\
         nbfx.platform.status,\
         nbfx.platform.templates,\
+        nbfx.platform.terminal,\
         nbfx.platform.theme,\
         nbfx.platform.wizard
 

@@ -103,24 +103,28 @@ public class GitContentReaderTest {
     @Test
     public void aNameIsMeantAsWrittenWhateverItLooksLike() throws Exception {
         // ":1:notes.txt" is, to git, the first side of a conflict in notes.txt.
-        write("notes.txt", "plain\n");
-        write("1:notes.txt", "with a colon\n");
-        write("0:notes.txt", "with a zero\n");
-        write("a*b.txt", "with a star\n");
+        // Of the names that no file can have here, as one with a colon or a star on Windows, there is nothing to read.
+        List<String[]> files = java.util.stream.Stream.of(new String[][] {{"notes.txt", "plain\n"},
+                {"1:notes.txt", "with a colon\n"}, {"0:notes.txt", "with a zero\n"}, {"a*b.txt", "with a star\n"},
+                {"[ab].txt", "with brackets\n"}}).filter(file -> GitRefsTest.canBeNamed(file[0])).toList();
+        for (String[] file : files) {
+            write(file[0], file[1]);
+        }
         write("aXb.txt", "what the star would match\n");
-        write("[ab].txt", "with brackets\n");
         git("add", "-A");
 
-        for (String[] file : new String[][] {{"notes.txt", "plain\n"}, {"1:notes.txt", "with a colon\n"},
-                {"0:notes.txt", "with a zero\n"}, {"a*b.txt", "with a star\n"}, {"[ab].txt", "with brackets\n"}}) {
+        for (String[] file : files) {
             assertEquals(file[0], file[1], ((GitContent.Text) index(file[0])).text());
             assertEquals(file[0], new GitContent.Missing(), head(file[0]));
         }
         git("commit", "--quiet", "-m", "names");
-        assertEquals("with a colon\n", ((GitContent.Text) head("1:notes.txt")).text());
-        assertEquals("with a star\n", ((GitContent.Text) head("a*b.txt")).text());
+        for (String[] file : files) {
+            assertEquals(file[0], file[1], ((GitContent.Text) head(file[0])).text());
+        }
         // Not there, though git would find something for it as a pattern or a stage.
-        assertEquals(new GitContent.Missing(), index("2:notes.txt"));
+        if (GitRefsTest.canBeNamed("2:notes.txt")) {
+            assertEquals(new GitContent.Missing(), index("2:notes.txt"));
+        }
         assertEquals(new GitContent.Missing(), index("a?b.txt"));
         assertEquals(new GitContent.Missing(), head("a?b.txt"));
     }

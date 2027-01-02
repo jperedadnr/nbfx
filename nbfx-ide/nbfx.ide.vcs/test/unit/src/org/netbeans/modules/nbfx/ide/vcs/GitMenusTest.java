@@ -46,7 +46,7 @@ import static org.junit.Assert.assertTrue;
 public class GitMenusTest {
 
     @Rule
-    public final TemporaryFolder temp = new TemporaryFolder();
+    public final TemporaryFolder temp = GitRefsTest.temporaryFolder();
 
     @Test
     public void folderWithoutRepositoryOffersToInitializeOne() throws Exception {

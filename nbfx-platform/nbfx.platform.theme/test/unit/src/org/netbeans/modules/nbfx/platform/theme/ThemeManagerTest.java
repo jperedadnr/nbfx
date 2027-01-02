@@ -25,11 +25,13 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.prefs.Preferences;
 import java.util.stream.Stream;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
+import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Menu;
@@ -68,6 +70,7 @@ public class ThemeManagerTest {
 
     @After
     public void tearDown() throws InterruptedException {
+        NbfxTheme.overridePlatformSchemeForTests(null);
         JavaFxTestSupport.onFx(() -> {
             ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
             if (manager != null && manager.policy().isPresent()) {
@@ -209,7 +212,6 @@ public class ThemeManagerTest {
                     throw new AssertionError(ex);
                 }
                 entry = null;
-                NbfxTheme.reapply();
 
                 assertFalse("the removed theme sheet is no longer recognized by registry",
                         ThemeRegistry.isStylesheet(registered));
@@ -607,6 +609,12 @@ public class ThemeManagerTest {
             assertThrows(IllegalArgumentException.class, () -> manager.configure(
                     new ThemePolicy("bad:pair", "dark", ThemeMode.LIGHT, true,
                             List.of("teal"))));
+            assertThrows(IllegalArgumentException.class, () -> manager.configure(
+                    new ThemePolicy("bad:alternate-missing", "light", ThemeMode.SYSTEM, true,
+                            List.of("teal"), "missing")));
+            assertThrows(IllegalArgumentException.class, () -> manager.configure(
+                    new ThemePolicy("bad:alternate-scheme", "dark", ThemeMode.SYSTEM, true,
+                            List.of("teal"), "solarized-dark")));
             assertEquals("light", manager.theme().getValue().id());
             assertEquals("teal", manager.theme().getValue().accentScheme());
             assertEquals(List.of("default", "teal", "purple", "amber"),
@@ -634,6 +642,76 @@ public class ThemeManagerTest {
             assertTrue("dispose clears the active product policy", manager.policy().isEmpty());
             return null;
         });
+    }
+
+    @Test
+    public void pairedPolicyDefaultsFollowOsSchemeAndModeWithoutBecomingUserChoices()
+            throws InterruptedException {
+        SimpleObjectProperty<ColorScheme> scheme = new SimpleObjectProperty<>(ColorScheme.LIGHT);
+        NbfxTheme.overridePlatformSchemeForTests(scheme);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                assertNotNull(manager);
+                clearStoredSelection();
+                ThemePolicy paired = new ThemePolicy("product:paired", "light",
+                        ThemeMode.SYSTEM, true, List.of("default"), "dark");
+                manager.configure(paired);
+                assertEquals(Optional.of(paired), manager.policy());
+                assertEquals("light", manager.theme().getValue().id());
+                assertEquals(ThemeMode.LIGHT, manager.theme().getValue().mode());
+                assertEquals("configured selection remains SYSTEM", ThemeMode.SYSTEM,
+                        manager.mode());
+
+                Scene scene = new Scene(new StackPane(), 200, 100);
+                manager.attach(scene);
+                String lightUrl = NbfxTheme.class.getResource("themes/light.css")
+                        .toExternalForm();
+                String darkUrl = NbfxTheme.class.getResource("themes/dark.css")
+                        .toExternalForm();
+                assertTrue(scene.getStylesheets().contains(lightUrl));
+                assertFalse(scene.getStylesheets().contains(darkUrl));
+
+                scheme.set(ColorScheme.DARK);
+                assertEquals("paired dark default follows a dark OS",
+                        "dark", manager.theme().getValue().id());
+                assertEquals(ThemeMode.DARK, manager.theme().getValue().mode());
+                assertEquals("dark", NbfxTheme.selectedTheme());
+                assertTrue(scene.getStylesheets().contains(darkUrl));
+                assertFalse(scene.getStylesheets().contains(lightUrl));
+
+                scheme.set(ColorScheme.LIGHT);
+                assertEquals("paired light default follows a light OS",
+                        "light", manager.theme().getValue().id());
+                assertEquals("light", NbfxTheme.selectedTheme());
+
+                manager.setTheme("solarized-dark");
+                scheme.set(ColorScheme.DARK);
+                scheme.set(ColorScheme.LIGHT);
+                assertEquals("an explicit user theme is not overwritten by OS changes",
+                        "solarized-dark", NbfxTheme.selectedTheme());
+
+                clearStoredSelection();
+                manager.configure(new ThemePolicy("product:modes", "light", ThemeMode.LIGHT,
+                        true, List.of("default"), "dark"));
+                assertEquals("light", manager.theme().getValue().id());
+                manager.setMode(ThemeMode.DARK);
+                assertEquals("concrete dark mode uses the paired dark default",
+                        "dark", manager.theme().getValue().id());
+                assertEquals(ThemeMode.DARK, manager.mode());
+                manager.setMode(ThemeMode.SYSTEM);
+                scheme.set(ColorScheme.LIGHT);
+                assertEquals("switching to SYSTEM uses the OS-matched policy default",
+                        "light", manager.theme().getValue().id());
+                assertEquals(ThemeMode.SYSTEM, manager.mode());
+                assertTrue("mode choice remains explicit while theme stays policy-seeded",
+                        NbfxTheme.hasUserSelectedMode());
+                assertFalse(NbfxTheme.hasUserSelectedTheme());
+                return null;
+            });
+        } finally {
+            NbfxTheme.overridePlatformSchemeForTests(null);
+        }
     }
 
     @Test
@@ -689,6 +767,64 @@ public class ThemeManagerTest {
             assertEquals("light", manager.theme().getValue().id());
             return null;
         });
+    }
+
+    @Test
+    public void editingUserThemeInvalidatesCachedTokens() throws Exception {
+        String previous = System.getProperty("netbeans.user");
+        Path temporary = Files.createTempDirectory("nbfx-edited-theme-");
+        Files.createDirectories(temporary);
+        System.setProperty("netbeans.user", temporary.toString());
+        Path folder = NbfxTheme.folder();
+        assertNotNull("theme folder", folder);
+        String id = "custom-edited-" + System.nanoTime();
+        Path themeFile = folder.resolve(id + ".css");
+        Files.writeString(themeFile, ".root, .nbfx-theme-scope {\n"
+                + "    -nbfx-accent: #112233;\n"
+                + "}\n");
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                assertNotNull(manager);
+                manager.setMode(ThemeMode.LIGHT);
+                manager.setTheme(id);
+                Theme theme = manager.theme().getValue();
+                assertEquals(id, theme.id());
+                assertEquals("#112233", theme.tokens().value("-nbfx-accent").orElseThrow());
+                return null;
+            });
+            Files.writeString(themeFile, ".root, .nbfx-theme-scope {\n"
+                    + "    -nbfx-accent: #445566;\n"
+                    + "}\n");
+            String observed = null;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline) {
+                observed = JavaFxTestSupport.onFx(() -> Lookup.getDefault()
+                        .lookup(ThemeManager.class).theme().getValue().tokens()
+                        .value("-nbfx-accent").orElse(null));
+                if ("#445566".equals(observed)) {
+                    break;
+                }
+                Thread.sleep(100);
+            }
+            assertEquals("editing the user theme refreshes its cached tokens",
+                    "#445566", observed);
+        } finally {
+            Files.deleteIfExists(themeFile);
+            try (Stream<Path> paths = Files.walk(temporary)) {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
+            if (previous == null) {
+                System.clearProperty("netbeans.user");
+            } else {
+                System.setProperty("netbeans.user", previous);
+            }
+        }
     }
 
     @Test

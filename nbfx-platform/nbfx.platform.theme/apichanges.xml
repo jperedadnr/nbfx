@@ -109,6 +109,28 @@
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistry"/>
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistrationSupport"/>
         </change>
+        <change id="theme.live-runtime-token-cache">
+            <api name="netbeansfx_theme"/>
+            <summary>Background token cache, theme registration recovery and paired policy runtime.</summary>
+            <version major="1" minor="4"/>
+            <date day="24" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Resolves and caches typed token snapshots in a background
+                <code>CompletableFuture</code> keyed by theme, accent, mode and token stylesheet
+                list, with a daemon <code>WatchService</code> clearing cached user-theme tokens
+                when an overlay or sidecar changes. Theme and token layer registration changes
+                clear derived token caches; a changed <code>NbFx/Themes</code> registry reapplies
+                the active theme on the FX thread (or defers it until the toolkit exists) so a
+                removed selected registered theme drops its stale sheet immediately and a newly
+                added one is picked up. The theme runtime also selects paired policy defaults for
+                the active scheme and follows live OS scheme changes while the theme choice
+                remains policy-seeded.
+            </description>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistry"/>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="NbfxTheme"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

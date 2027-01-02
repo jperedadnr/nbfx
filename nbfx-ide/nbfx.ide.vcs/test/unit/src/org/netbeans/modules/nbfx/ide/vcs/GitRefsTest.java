@@ -263,13 +263,72 @@ public class GitRefsTest {
         git(root, "config", "core.autocrlf", "false");
     }
 
+    /**
+     * Runs git in a folder, for the tests of this module. A repository made here, by {@code init} or by
+     * {@code clone}, keeps the line endings of its files as they are written: where the machine has git
+     * convert them, as an installation on Windows does, a file checked out would not read as it was committed,
+     * and the commands of the module under test read the setting of the repository too.
+     */
     static String git(Path root, String... args) throws Exception {
+        String made = args.length == 0 ? "" : args[0];
+        String output = run(root, "clone".equals(made) ? withLineEndingsKept(args) : args);
+        if ("init".equals(made)) {
+            run(root, "config", "core.autocrlf", "false");
+        }
+        return output;
+    }
+
+    /** A clone checks its files out, so it takes the setting as it is made. */
+    private static String[] withLineEndingsKept(String[] clone) {
+        List<String> args = new ArrayList<>(List.of(clone));
+        args.addAll(1, List.of("--config", "core.autocrlf=false"));
+        return args.toArray(String[]::new);
+    }
+
+    private static String run(Path root, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of("git", "-C", root.toString()));
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(String.join(" ", command) + "\n" + output, 0, process.waitFor());
         return output;
+    }
+
+    /** Whether a file can have this name here: Windows has none with a star, a colon or a line break in it. */
+    static boolean canBeNamed(String name) {
+        try {
+            Path.of(name);
+            return true;
+        } catch (java.nio.file.InvalidPathException ex) {
+            return false;
+        }
+    }
+
+    /** Leaves a test that is of a file with a name no file can have here. */
+    static void assumeNamed(String name) {
+        Assume.assumeTrue("no file is named " + name.strip() + " here", canBeNamed(name));
+    }
+
+    /**
+     * Leaves a test of links where git keeps none: told so, as an installation on Windows is, it writes a link
+     * as a file with where it leads for a text, though the disk would hold the link.
+     */
+    static void assumeGitKeepsLinks(Path root) throws Exception {
+        Assume.assumeFalse("git keeps no links here",
+                "false".equals(git(root, "config", "--default", "true", "--get", "core.symlinks").trim()));
+    }
+
+    /**
+     * A folder for the files of a test, under the folder for temporary files as the disk has it. Windows
+     * may give that one by its short name - {@code C:\Users\LONGNA~1\...} - while a file is told
+     * by its long one once the disk was asked: a test that compares the two would tell them apart.
+     */
+    static TemporaryFolder temporaryFolder() {
+        try {
+            return new TemporaryFolder(Path.of(System.getProperty("java.io.tmpdir")).toRealPath().toFile());
+        } catch (IOException ex) {
+            return new TemporaryFolder();
+        }
     }
 
     static boolean gitAvailable() {

@@ -199,8 +199,12 @@ public class GitUnsavedTest {
         assertEquals(java.util.Map.of(), GitUnsaved.among(root, List.of(root.resolve("b.txt"))));
         assertEquals(1, GitUnsaved.among(root, List.of(root.resolve("a.txt"))).size());
         // Also where a link leads to the repository.
-        Path link = Files.createSymbolicLink(temp.getRoot().toPath().resolve("link"), root);
-        assertEquals(1, GitUnsaved.among(link, List.of(link)).size());
+        try {
+            Path link = Files.createSymbolicLink(temp.getRoot().toPath().resolve("link"), root);
+            assertEquals(1, GitUnsaved.among(link, List.of(link)).size());
+        } catch (java.nio.file.FileSystemException | UnsupportedOperationException ex) {
+            // No links to make here: the rest is told all the same.
+        }
         JavaFxTestSupport.onFx(() -> actions.ignore(repository, List.of(root.resolve("new.txt"))));
         assertTrue(done.await(10, TimeUnit.SECONDS));
         assertEquals("/new.txt", read(".gitignore").strip());

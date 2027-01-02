@@ -139,7 +139,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.actions` | T2-FX | commands/registry/references |
 | `api.nodes` | M | explorer model |
 | `api.editor` | T2-FX | editor document/service |
-| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts, declarative `@ThemeRegistration` themes and their annotation processors (`live matrix` and `platform.design` follow) |
+| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts (including live observable `HostTheme` and paired policy defaults), declarative `@ThemeRegistration` themes and their annotation processors (`platform.design` follows) |
 | `api.workspace` | M | product workspace |
 | `api.settings` | M | settings |
 | `api.dialogs` | T2-FX | dialogs/notifications/About |
@@ -159,7 +159,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.views` | view registry/manager/routing |
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
-| `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes, accent overlays and registered-theme resolution; no exported package (`NbfxTheme` is internal) |
+| `platform.theme` | theme engine, `ThemeManager`/`ThemeScope` implementation, bundled themes, accent overlays, background cached token snapshots and registered-theme resolution/reapply; no exported package (`NbfxTheme` is internal) |
 | `platform.product` | build-time product descriptor loading, validation, provider generation and family/variant NBM cluster/kit selection plans (no runtime shell dependency; downstream cluster/kit build validation/template wiring and packaging follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
@@ -282,7 +282,9 @@ public record ThemePolicy(
         String defaultTheme,
         ThemeMode mode,
         boolean userSelectable,
-        List<String> shippedAccents) {}
+        List<String> shippedAccents,
+        String alternateDefaultTheme) { // optional; null when absent; 5-arg constructor retained
+}
 ```
 
 A product module registers a public no-argument `ThemePolicyProvider` service with
@@ -301,11 +303,16 @@ defaults are marked separately so later product default changes apply unless the
 value (legacy stored preferences count as user choices); a fixed policy (`userSelectable=false`)
 enforces its defaults, clears user-choice markers and rejects theme/mode/accent mutations; accent
 selection is limited to `shippedAccents` (empty exposes only `default`). A concrete
-`LIGHT`/`DARK` mode requires a `defaultTheme` with that color scheme; `SYSTEM` follows the OS and
-uses `defaultTheme` when its scheme matches the OS (otherwise the matching brand palette). Unknown
-themes/accents and mismatched pairs fail without mutating state. `dispose()` clears the active
-policy. Embedded shells keep host-owned theming and do not configure the application theme manager
-from product metadata.
+`LIGHT`/`DARK` mode requires a `defaultTheme` with that color scheme. An optional
+`alternateDefaultTheme` must name an available theme with the opposite color scheme (unknown or
+same-scheme alternates are rejected without mutating state). For `SYSTEM`, and when the user
+selects a concrete mode, the manager chooses whichever policy default matches the effective color
+scheme; when neither matches it falls back to the matching brand palette. While the theme is still
+policy-seeded (the user has not explicitly chosen a theme), the manager follows live OS scheme
+changes under `SYSTEM` and selects the matching default for a mode change. Unknown
+themes/accents, mismatched concrete pairs and invalid alternates fail without mutating state.
+`dispose()` clears the active policy. Embedded shells keep host-owned theming and do not configure
+the application theme manager from product metadata.
 
 ### 5.5 Chrome profile policy
 
@@ -1469,19 +1476,22 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
 
 - it creates no `Stage` or `Scene` and does not set a window title/icons;
 - it never installs or applies the application theme (`ThemeManager.install`/`attach`); panes and
-  shell-owned custom windows add only the shell component stylesheet, and shell dialogs skip theme
-  application. The embedded shell inserts its component stylesheet before an existing host theme so
-  host rules still win, and removes it on close only from scenes where it made that insertion: a sheet
-  the host added itself stays, and a scene from which the host detached the root before close is still
-  cleaned. Embedded startup completes the runtime startup layout so empty docked placeholders
-  collapse;
-- when the supplied lookup publishes a `HostTheme`, the embedded root applies that theme through an
-  explicit `ThemeScope` (common controls, component token defaults, theme/accent styles) on the
-  root only; the host scene stylesheets/properties stay untouched and the scope is closed with the
-  embedding. A null host theme fails open cleanly without leaving an active runtime; without a
-  `HostTheme` the host styles the scene or the returned stylesheets itself. Embedded custom/floating
-  windows and popups live in their own scenes and are not host-themed by this root scope yet
-  (follow-up in the theme live matrix);
+  shell-owned windows add the shell component stylesheet, and without a `HostTheme` shell dialogs
+  skip theme application. The embedded shell inserts its component stylesheet before an existing
+  host theme so host rules still win, and removes it on close only from scenes where it made that
+  insertion: a sheet the host added itself stays, and a scene from which the host detached the root
+  before close is still cleaned. Embedded startup completes the runtime startup layout so empty
+  docked placeholders collapse;
+- when the supplied lookup publishes a `HostTheme`, the embedded shell applies that theme through
+  explicit `ThemeScope`s (common controls, component token defaults, theme/accent styles) to the
+  embedded root, its custom windows, detached stages, shell dialogs and owned popups; the host
+  scene stylesheets/properties stay untouched and every scope closes with its window or embedding.
+  `HostTheme.themeProperty()` is observed live: changing the property updates all active scopes via
+  `ThemeScope.setTheme`; the default property is a constant snapshot of `theme()`. A null host
+  theme fails open cleanly without leaving an active runtime; without a `HostTheme` the host styles
+  the scene or the returned stylesheets itself and embedded windows remain neutral. Popups are
+  scoped only when their owner window is an embedded shell window or their owner node lies inside a
+  shell-scoped root; host popups are never touched;
 - `stylesheets()` returns the immutable component + resolved product stylesheets (missing product
   resources are logged and skipped) so the host can add or order them in its own theme;
 - it does not use `AppState`, restore or save window sessions, install a shutdown hook, publish
@@ -1490,7 +1500,8 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
 - product metadata is still resolved and published (`context.product()`), product root style classes
   apply to the embedded root, and the selected chrome profile is published in the context; without
   a product, `ShellBranding` identity hooks (including root style classes) are not consulted;
-- floating/custom windows created from the embedded shell use the same theme-neutral policy; the
+- floating/custom windows created from the embedded shell use the host theme when published
+  (releasing it on hide/dispose and reapplying on show) and remain theme-neutral otherwise; the
   host owns closing its own host stage, and the embedded window manager does not expose the MAIN
   window/host stage as a closable or hideable `DockWindow`;
 - close is idempotent, requires the JavaFX Application Thread, detaches the root from a
@@ -1503,10 +1514,11 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
 As with the standalone shell, one active shell runtime (full or embedded) is supported per JVM
 (the docking/tab registries remain process-wide until the C8 migration); opening another while one
 is active throws `IllegalStateException`, and disposal clears the active slot so reopening works.
-Embedded `HostTheme` consumption is landed through explicit root scopes; editor, output and
-popup/dialog components use `ThemeManager.attachIfInstalled` and listen to
-`ThemeManager.SCENE_THEME_PROPERTY`, so embedded shell content stays theme-neutral. Popups with their
-own scenes are not covered by the embedded root scope yet (live-matrix follow-up).
+Embedded `HostTheme` consumption covers the root and the shell's own windows, detached stages,
+dialogs and popups through explicit scopes that follow `HostTheme.themeProperty()` live; editor,
+output and popup/dialog components also use `ThemeManager.attachIfInstalled` and listen to
+`ThemeManager.SCENE_THEME_PROPERTY` so standalone components update live and embedded content stays
+neutral without a host theme.
 
 ## 10. Actions and reusable registration
 
@@ -1905,7 +1917,10 @@ property names such as `-nbfx-accent`. `Theme.mode()` reports the effective `LIG
 `ThemeMode.SYSTEM` is a manager selection resolved through the OS color scheme. Token-default CSS
 and `ThemeTokenProvider` resources must target `.root, .nbfx-theme-scope` so the same values work in
 a scene and an embedded scope; the `@ThemeTokenRegistration` processor lives in `api.theme` with
-the annotation.
+the annotation. Parsed snapshots are cached in the background keyed by theme, accent, mode and the
+current token stylesheet list, so scopes and manager refreshes do not reread CSS on the FX thread.
+A daemon `WatchService` on the user `nbfx-themes` folder invalidates the cache when an overlay or
+sidecar changes, and token/theme registration invalidation clears derived snapshots as well.
 
 ### 14.2 ThemeManager
 
@@ -1937,8 +1952,10 @@ public interface ThemeManager {
 `ThemeManager` is published as a service by `platform.theme`; the implementation module exports no
 public package and the legacy `NbfxTheme` engine facade is internal. `configure(ThemePolicy)` applies
 a product policy's defaults and selection constraints (policy-seeded values do not become user
-choices; mismatched concrete defaultTheme/mode pairs are rejected; fixed policies force defaults and
-reject mutations), `policy()` reports the active policy and is cleared by `dispose()`, and the
+choices; mismatched concrete defaultTheme/mode pairs and invalid alternate defaults are rejected;
+fixed policies force defaults and reject mutations), selects the policy default matching the OS or
+concrete mode, follows live OS scheme changes while the theme remains policy-seeded, `policy()`
+reports the active policy and is cleared by `dispose()`, and the
 internal View > Theme menu disables selections (including the accent submenu) when the policy is not
 user-selectable while exposing only shipped accents. `install()` starts
 application-wide theme application (OS color-scheme following and windows shown later),
@@ -1957,7 +1974,9 @@ actionable `IllegalArgumentException`. `manager.themes()` lists bundled themes, 
 `nbfx-themes`. Built-in themes are `light`, `dark`, `high-contrast` and `solarized-dark`; modules
 add themes with `@ThemeRegistration` and users overlay stylesheets in the `nbfx-themes` folder.
 Built-in accent schemes are `default` (keep the theme accent), `teal`, `purple` and `amber`, with
-light/dark overlays in `platform.theme`.
+light/dark overlays in `platform.theme`. `api.theme` is 1.5 (observable `HostTheme.themeProperty()`
+and paired policy defaults, with the 5-arg `ThemePolicy` constructor retained) and dependents using
+those additions declare the 1.5 floor; `platform.theme` 1.4 is the internal runtime.
 
 ### 14.3 Declarative theme registration
 
@@ -1999,7 +2018,13 @@ override. A declaration with invalid metadata, an unresolvable owner class or st
 reserved `template` id, or an id colliding with a bundled theme is skipped with a warning, so one
 bad registration cannot break startup or the theme menu. The applied scene records its theme URL,
 so if a selected registered theme's layer entry disappears, the next reapply/theme switch
-recognizes and removes its stale sheet before applying the bundled fallback.
+recognizes and removes its stale sheet before applying the bundled fallback. Registry invalidation
+also clears cached token snapshots and reapplies the active theme on the FX thread (deferring via
+`Platform.runLater` or ignoring when no toolkit runs), so a removed selected registration drops its
+stale sheet immediately without an explicit reapply and a newly registered theme enters live scenes
+and menus. `ThemeRegistrationSupport` and the `api.theme` processor keep separate copies of the
+validation rules for module layering; `ThemeRegistrationParityTest` holds both to the same id,
+stylesheet-path and display-name decisions.
 
 ### 14.4 ThemeScope and HostTheme
 
@@ -2013,6 +2038,9 @@ public interface ThemeScope extends AutoCloseable {
 
 public interface HostTheme {
     Theme theme();
+    default ReadOnlyObjectProperty<Theme> themeProperty() {
+        return new ReadOnlyObjectWrapper<>(null, "theme", theme()).getReadOnlyProperty();
+    }
 }
 ```
 
@@ -2026,9 +2054,13 @@ of its own entries idempotently on `close()`. Scopes must be closed when no long
 pinned by the manager, but its root styles remain until `close()`. `setTheme`, `close` and the
 manager UI-mutating calls require the JavaFX Application Thread and reject other threads. Bundled
 theme CSS, the template and documented user/custom themes use `.root, .nbfx-theme-scope` so the
-same tokens apply to scoped subtrees. `HostTheme` is the host-owned theme hook for embedded content;
-`EmbeddedShell` resolves it from the supplied lookup and applies it through an explicit `ThemeScope`
-on the embedded root only, closing that scope with the embedding. Built-in theme resources resolve
+same tokens apply to scoped subtrees. `HostTheme` is the host-owned theme hook for embedded
+content; `EmbeddedShell` resolves it from the supplied lookup and follows `themeProperty()` live
+(its default returns a constant property of `theme()` for snapshot hosts). Host theme scopes cover
+the embedded root plus the shell's own custom windows, detached stages, shell dialogs and owned
+popups, release on hide/dispose and reapply with the current host theme, and update through
+`ThemeScope.setTheme` when the property changes without touching host scene styles or properties.
+Built-in theme resources resolve
 through the owning theme module, user overlays through the documented `nbfx.themes` pseudo-module,
 and custom `Theme` resources through the owning module's class loader (no global/context-classloader
 fallback). Theme scopes precompute stylesheet URLs and tokens before mutating a root, so a malformed
@@ -2039,12 +2071,14 @@ Production call sites are migrated off the legacy static facade: `ShellApplicati
 through `ThemeManager`, while editor/output/popup/dialog components are theme-neutral via
 `attachIfInstalled` and `SCENE_THEME_PROPERTY`. Components no longer self-install the theme:
 applications using those modules without the standalone shell must install a manager or provide a
-host scope; popups with separate scenes in embedded hosts are not covered by the root scope yet. The
-internal View > Theme menu uses the manager for mode, theme and accent selection.
-`NbfxTheme.apply(Scene)` no longer installs global listeners, and `platform.theme` 1.2 exports no
-package (consumers compile against `api.theme` 1.4 and keep `platform.theme` as runtime
-implementation). Product theme policies and declarative `@ThemeRegistration` themes are wired in;
-remaining CJAP-3 work is the main/detached/dialog/popup live matrix and `platform.design`.
+host scope; embedded host popups owned by shell surfaces are covered by the host-theme scopes while
+host-owned popups stay untouched. The internal View > Theme menu uses the manager for mode, theme
+and accent selection.
+`NbfxTheme.apply(Scene)` no longer installs global listeners, and `platform.theme` exports no
+package (consumers compile against `api.theme` 1.5 and keep `platform.theme` 1.4 as runtime
+implementation). Product theme policies, declarative `@ThemeRegistration` themes and the
+main/detached/dialog/popup live matrix (including live embedded host scopes) are wired in; remaining
+CJAP-3 work is `platform.design`.
 
 ### 14.5 Layers
 

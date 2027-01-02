@@ -23,7 +23,10 @@ import org.netbeans.api.nbfx.shell.ShellFrame;
 import org.netbeans.api.nbfx.views.ViewSpec;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javafx.scene.Node;
 import javafx.scene.control.Tab;
@@ -41,6 +44,9 @@ import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.platform.actions.ActionRegistryImpl;
 import org.netbeans.modules.nbfx.platform.status.StatusBar;
 import org.netbeans.modules.nbfx.platform.launcher.AppProvider;
+import org.netbeans.api.nbfx.execution.ExecutionDescriptor;
+import org.netbeans.api.nbfx.execution.ExecutionHandle;
+import org.netbeans.api.nbfx.execution.ExecutionService;
 import org.netbeans.api.nbfx.nodes.PropertiesProvider;
 import org.netbeans.api.nbfx.nodes.PropertySetModel;
 import org.netbeans.api.nbfx.nodes.SimplePropertyModel;
@@ -325,6 +331,30 @@ public class AppShellConformanceTest {
         assertEquals("docs/notes.txt", notes.getPath());
         assertThrows("a name that is taken is not given another", java.io.IOException.class,
                 () -> creator.create(TemplateRequest.of(file, docs).withName("notes.txt")));
+    }
+
+    /**
+     * The execution contract, as a downstream product uses it: with imports of the API only, a
+     * process started through the service, its output taken and its end waited for.
+     */
+    @Test
+    public void theExecutionContractWorksWithItsApiAlone() throws Exception {
+        ExecutionService execution = Lookup.getDefault().lookup(ExecutionService.class);
+        assertNotNull("the platform provides the execution service", execution);
+        // The one program every system that runs this test has: the Java it runs on.
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        ExecutionDescriptor descriptor = ExecutionDescriptor.of(List.of(java.toString(), "--version"),
+                Path.of(System.getProperty("java.io.tmpdir")));
+        StringBuffer written = new StringBuffer();
+        ExecutionHandle process = execution.start(descriptor, written::append);
+        CountDownLatch ended = new CountDownLatch(1);
+        process.onExit(exit -> ended.countDown());
+        assertTrue("the process ends", ended.await(60, TimeUnit.SECONDS));
+        assertEquals(0, process.waitFor());
+        assertFalse(process.isRunning());
+        // All it wrote came before its end, in whole lines.
+        assertTrue(written.toString(), written.toString().contains(System.getProperty("java.version")));
+        assertTrue(written.toString(), written.toString().endsWith("\n"));
     }
 
     /** The API-only property fixture a downstream product can write. */
