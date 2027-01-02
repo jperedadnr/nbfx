@@ -339,6 +339,9 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         }
         branding = ShellBranding.select(context.lookup()).orElse(null);
+        if (mainPane != null) {
+            mainPane.applyEmptyEditorText(branding == null ? null : branding.emptyEditorText());
+        }
         if (product != null) {
             ProductAppearance.applyRoot(product, root);
         } else if (branding != null) {

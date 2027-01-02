@@ -57,7 +57,6 @@ import org.openide.util.lookup.Lookups;
 import org.netbeans.modules.nbfx.platform.docking.WindowEnvironment;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
-import org.netbeans.api.nbfx.shell.ShellBranding;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
@@ -567,11 +566,6 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         if (role.isMain()) {
             String placeholderText = NbBundle.getMessage(NbfxTabPane.class,
                     "Tab.editor.placeholder");
-            ShellBranding branding = ShellBranding.select(Lookup.getDefault()).orElse(null);
-            String customPlaceholderText = branding == null ? null : branding.emptyEditorText();
-            if (customPlaceholderText != null && !customPlaceholderText.isBlank()) {
-                placeholderText = customPlaceholderText;
-            }
             placeholder = new Label(placeholderText);
             placeholder.getStyleClass().add("nbfx-editor-placeholder");
             placeholder.setAlignment(Pos.CENTER);
@@ -588,6 +582,19 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             notifyViewTabsChanged();
         });
         updateHeaderButton();
+    }
+
+    /**
+     * Applies the shell selected branding's empty-editor text, or the platform default when
+     * {@code text} is null/blank. The shell supplies branding from its own context lookup, so a
+     * product or custom shell lookup is honored rather than the global lookup.
+     */
+    void applyEmptyEditorText(String text) {
+        if (placeholder == null) {
+            return;
+        }
+        placeholder.setText(text == null || text.isBlank()
+                ? NbBundle.getMessage(NbfxTabPane.class, "Tab.editor.placeholder") : text);
     }
 
     /** The kind of this pane; see {@link PaneKind}. */

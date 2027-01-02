@@ -366,8 +366,8 @@ into validated `Product` values with source/key-path diagnostics, generates a no
 for build tooling. Its follow-up moved runtime `ProductComposition` into `platform.shell` (removing
 the shell's SnakeYAML dependency), resolves `ResourceRef`s through the owning module's class loader,
 requires `ProductIdentity.id` to be a module code-name base, wires `ant product-validate|generate`
-to an annotated sample descriptor, and documents the descriptor fields still reserved for later
-slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
+to a tested autoload-only sample descriptor module, validates generated provider package namespaces,
+and documents the descriptor fields still reserved for later slices. Product metadata drives static identity/style/icons; `ShellBranding` still supplies live
 title, minimum size, empty-editor text and disposal hooks. The shell publishes `Product` in
 `ShellContext` before frame creation.
 

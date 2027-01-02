@@ -47,6 +47,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.Region;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.ShellBranding;
 import org.openide.filesystems.FileObject;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -87,7 +88,10 @@ public class ContentManagerService implements ContentManager {
 
     public ContentManagerService() {
         LOG.info("Creating main pane");
-        mainPane = new NbfxTabPane(PaneRole.MAIN);
+        NbfxTabPane pane = new NbfxTabPane(PaneRole.MAIN);
+        mainPane = pane;
+        ShellBranding branding = ShellBranding.select(Lookup.getDefault()).orElse(null);
+        pane.applyEmptyEditorText(branding == null ? null : branding.emptyEditorText());
     }
 
     public Region getMainPane() {

@@ -192,7 +192,9 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
         searches.setAlignment(Pos.CENTER_LEFT);
 
         // The shortcut of the command selected: its keys are pressed in the field.
-        takesKeys(shortcut, "Options.keymap.shortcut.field", () -> asked != null || selectedHasKeys(), this::pressedFor);
+        // Escape gives up the keys asked and not taken yet, and nothing else: it never clears
+        // the shortcut the command has, which Backspace and Clear do.
+        takesKeys(shortcut, "Options.keymap.shortcut.field", () -> asked != null, this::pressedFor);
         shortcut.setPrefColumnCount(14);
         shortcutLabel.setLabelFor(shortcut);
         shortcutLabel.setMinWidth(Region.USE_PREF_SIZE);
@@ -237,10 +239,12 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
     /**
      * Makes {@code field} one the keys are pressed in, and not typed: a key with what is held
      * with it is given to {@code pressed}, and {@code null} is given to clear it. Tab is left
-     * to go to the next field; Backspace and Escape alone clear it, and Escape on a field that
-     * {@code filled} says is clear is left to the dialog.
+     * to go to the next field; Backspace alone clears it. Escape alone gives up what
+     * {@code givenUp} says there is to give up, and is left to the dialog when there is nothing:
+     * it is then {@code null} that is given too, for what gives up is told from what clears by
+     * the one that asked.
      */
-    private static void takesKeys(TextField field, String key, java.util.function.BooleanSupplier filled,
+    private static void takesKeys(TextField field, String key, java.util.function.BooleanSupplier givenUp,
             Consumer<KeyEvent> pressed) {
         field.setEditable(false);
         field.setPromptText(message(key + ".prompt"));
@@ -253,7 +257,7 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
                 return;
             }
             if (!held && !event.isShiftDown() && (code == KeyCode.BACK_SPACE || code == KeyCode.ESCAPE)) {
-                if (code == KeyCode.ESCAPE && !filled.getAsBoolean()) {
+                if (code == KeyCode.ESCAPE && !givenUp.getAsBoolean()) {
                     return;
                 }
                 pressed.accept(null);
@@ -322,11 +326,6 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
     private boolean hasKeys(Command command, KeyEvent event) {
         KeyCombination keys = shown(command);
         return keys != null && keys.match(event);
-    }
-
-    private boolean selectedHasKeys() {
-        Command selected = table.getSelectionModel().getSelectedItem();
-        return selected != null && shown(selected) != null;
     }
 
     /** The command selected is the one whose shortcut is changed under the table. */
@@ -415,6 +414,11 @@ public final class KeyMapOptionsPanel implements OptionsPanelController {
             } else {
                 change(new Change(null, false));
             }
+        } else if (shown(selected) != null && shown(selected).match(event)) {
+            // The keys it has: nothing to change, and no one to take them from - others may
+            // have them too as they are given, and keep them.
+            asked = null;
+            showKeys();
         } else if (othersWith(selected, event).isEmpty()) {
             change(new Change(keysOf(event), false));
         } else {

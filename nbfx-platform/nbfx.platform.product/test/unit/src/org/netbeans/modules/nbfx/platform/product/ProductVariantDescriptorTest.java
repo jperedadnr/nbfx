@@ -320,7 +320,7 @@ public class ProductVariantDescriptorTest {
                 variants:
                   - id: one
                     clusters: [nb.cluster.nbfx-platform]
-                """), "$.family", "family.id");
+                """), "$.family.id", "family.id");
     }
 
     @Test
@@ -365,14 +365,14 @@ public class ProductVariantDescriptorTest {
             "org.example", "Out"}, new PrintStream(out), new PrintStream(err)));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("--variant"));
 
-        Path generated = dir.resolve("out/org/example/ProProductProvider.java");
+        Path generated = dir.resolve("out/com/example/notes/ProProductProvider.java");
         assertEquals(0, ProductDescriptorTool.run(new String[]{
             "generate", descriptor.toString(), generated.toString(),
-            "org.example", "ProProductProvider", "--variant", "pro"},
+            "com.example.notes", "ProProductProvider", "--variant", "pro"},
                 new PrintStream(out), new PrintStream(err)));
         assertTrue(Files.isRegularFile(generated));
         assertEquals("Notes Pro", compileAndLoadProvider(generated, dir.resolve("classes"),
-                "org.example.ProProductProvider").identity().name());
+                "com.example.notes.ProProductProvider").identity().name());
     }
 
     @Test
