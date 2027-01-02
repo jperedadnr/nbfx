@@ -1814,6 +1814,8 @@ public interface NodeModel extends Lookup.Provider {
     default ResourceRef icon() { return null; }
     default ChildrenModel children() { return ChildrenModel.empty(); }
     @Override default Lookup getLookup() { return Lookup.EMPTY; }
+    default void addChangeListener(Runnable listener) {}
+    default void removeChangeListener(Runnable listener) {}
 }
 
 public interface ChildrenModel {
@@ -1841,12 +1843,15 @@ public record ExplorerContext(
 ```
 
 `NodeModel` defaults make leaves and lookup-free nodes ergonomic; `children()` returns
-`ChildrenModel.empty()` by default and `icon()` may be `null`. `ChildrenModel.children()` returns an
-immutable snapshot and listeners are notified when it changes; `empty()` is a shared immutable
-child model. `SimpleNodeModel` (immutable id/display name/icon/children/lookup; null children/lookup map to
-empty, null id/name throw NPE, blank id/name throw IAE) and `SimpleChildrenModel` (mutable child
-snapshot with listener notifications on the calling thread; one failing listener is logged and
-does not stop the others) are headless convenience implementations alongside the interfaces.
+`ChildrenModel.empty()` by default and `icon()` may be `null`. Display name/icon changes notify node
+listeners on the changing thread; `ChildrenModel.children()` must be a cheap, non-blocking immutable
+snapshot, with asynchronous loaders publishing replacement snapshots and listeners allowed from any
+thread (consumers marshal to FX). `empty()` is a shared immutable child model. `SimpleNodeModel`
+keeps immutable id/children/lookup, supports mutable display name/icon with listener isolation and
+provides `withFactory` as the lazy `ChildFactory` consumer; renderers may ask for the children of
+visible nodes to decide whether they have children, so factories must return a cheap snapshot
+promptly. `SimpleChildrenModel` validates unique child ids, defensively copies input, notifies on
+the calling thread and logs failing listeners without stopping the others.
 `ExplorerContext` defensively copies its selection, requires non-null selection/lookup with no null
 nodes and unique non-null selected node ids, allows a nullable `focusOwner`, and has an `empty()`
 value. No `Action[]`, no JavaFX and no `DataObject`/`DataNode`.
@@ -1861,6 +1866,8 @@ public interface NodeView {
     Node node();
     void setRoot(NodeModel root);
     ExplorerContext selection();
+    ReadOnlyObjectProperty<ExplorerContext> selectionProperty();
+    void setActivationHandler(Consumer<NodeModel> handler);
     void setContextMenuBuilder(NodeContextMenuBuilder builder);
     default void dispose() {}
 }
@@ -1883,12 +1890,18 @@ descendants; list/table kinds show the root's children. All kinds support multip
 preserve selection when child models refresh; the focus owner comes from the control's focus model
 when focused. Selection and focused node lookups are published as `ExplorerContext`; `ResourceRef`
 icons resolve through the owning module class loader (with optional `_dark` themed drawings and
-missing module/resource skip), controls expose accessible names, and an optional
-`NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are logged
-and yield an empty menu). Mutations and selection reads run on the JavaFX Application Thread;
-`setRoot(null)` clears and `dispose()` is idempotent and clears selection state. The default
-renderer provides icon/name cells today; custom cells, badges, DnD, inline rename,
-grouping/filter/sort and the layer-backed context-menu migration remain follow-up work.
+missing module/resource skip), controls expose kind-specific accessible roles/names, and an
+optional `NodeContextMenuBuilder` supplies fresh `MenuItem`s on menu opening (builder failures are
+logged and yield an empty menu). `selectionProperty()` publishes selection/focus changes only when
+the selected nodes or focus owner actually change, node metadata listeners refresh visible cells
+and child/structural updates coalesce from non-FX threads, and an optional activation handler
+handles Enter/double-click on a non-empty cell (clicks on headers, scroll bars, empty space or the
+tree disclosure arrow and Enter without a target do not activate; Enter is consumed only when
+activation happens). Mutations and selection reads run on the JavaFX
+Application Thread; `setRoot(null)` detaches subscriptions, `dispose()` is idempotent, clears
+root/items/selection and blocks late expansion or updates from resubscribing. The default renderer
+provides icon/name cells today; custom cells, badges, DnD, inline rename, grouping/filter/sort and
+the layer-backed context-menu migration remain follow-up work.
 
 ## 14. Styling and theming
 

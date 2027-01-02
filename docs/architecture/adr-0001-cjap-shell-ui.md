@@ -975,6 +975,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   immutability, single notification per change, listener removal/null rejection and failing-listener
   isolation, functional child-factory tree traversal and `ExplorerContext`
   copying/null/duplicate-id validation/emptiness.
+- Follow-up fixes: `NodeModel` exposes metadata change listeners, `SimpleNodeModel` supports mutable
+  display name/icon and the lazy `withFactory` consumer of `ChildFactory`; `ChildrenModel` documents
+  non-blocking snapshots and cross-thread listeners; `SimpleChildrenModel` rejects duplicate ids and
+  copies input defensively.
 
 ### 37. Review resolution: default NodeView renderer
 
@@ -1004,6 +1008,17 @@ split/minimize/maximize/drop behavior and tests are preserved.
   list/table selection preservation, context-menu population/failure, module icon resolution/dark
   fallback, and FX-thread enforcement. Custom cells, badges, DnD, inline rename,
   grouping/filter/sort and the layer-backed context-menu migration remain T5 follow-up.
+- Follow-up fixes: `NodeView.selectionProperty()` and `setActivationHandler` expose observable
+  selection and Enter/double-click activation; `dispose()` clears roots/items and guards late
+  expansion or metadata callbacks; node metadata refreshes are coalesced off FX, resolved icons are
+  cached including missing dark variants, and controls carry kind-specific accessible roles/names.
+- Activation follow-up: double-click activates only on a non-empty cell body (not headers, scroll
+  bars, empty space or the tree disclosure arrow), Enter is consumed only when a node is activated,
+  and the selection property compares selected nodes/focus owner before publishing so merged
+  lookup identity does not trigger spurious changes. Non-FX child/structural notifications coalesce
+  per item; `SimpleNodeModel.withFactory` calls the factory under a dedicated lock and documents
+  that visible-child expandability checks may realize child factories; new `api.nodes` 1.2 members
+  declare `@since 1.2`.
 
 ### 38. Review resolution: embedded host theme scopes
 

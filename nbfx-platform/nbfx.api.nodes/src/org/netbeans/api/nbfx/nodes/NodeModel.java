@@ -18,13 +18,15 @@
  */
 package org.netbeans.api.nbfx.nodes;
 
+import java.util.Objects;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.openide.util.Lookup;
 
 /**
  * One node in the toolkit-free explorer model: a stable identity, display metadata, optional icon,
  * child model and typed lookup. Nodes carry no Swing/FX or DataObject type; a renderer reads this
- * model and a product supplies its own nodes through {@link ChildFactory} or direct construction.
+ * model and a product supplies its own nodes directly or with {@link ChildFactory}. Display name
+ * and icon may change after construction; listeners observe those changes.
  *
  * @since 1.1
  */
@@ -56,5 +58,31 @@ public interface NodeModel extends Lookup.Provider {
     @Override
     default Lookup getLookup() {
         return Lookup.EMPTY;
+    }
+
+    /**
+     * Registers a listener notified when this node's display name or icon changes. Implementations
+     * that expose mutable metadata must call it after the change; notifications happen on the
+     * thread making the change and consumers marshal to the toolkit thread themselves. The default
+     * implementation does nothing and rejects a null listener.
+     *
+     * @param listener the listener, never {@code null}
+     * @throws NullPointerException when {@code listener} is {@code null}
+     * @since 1.2
+     */
+    default void addChangeListener(Runnable listener) {
+        Objects.requireNonNull(listener, "listener");
+    }
+
+    /**
+     * Removes a listener registered with {@link #addChangeListener(Runnable)}. The default
+     * implementation does nothing and rejects a null listener.
+     *
+     * @param listener the listener, never {@code null}
+     * @throws NullPointerException when {@code listener} is {@code null}
+     * @since 1.2
+     */
+    default void removeChangeListener(Runnable listener) {
+        Objects.requireNonNull(listener, "listener");
     }
 }

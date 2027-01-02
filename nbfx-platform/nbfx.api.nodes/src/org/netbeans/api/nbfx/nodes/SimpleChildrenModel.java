@@ -19,7 +19,9 @@
 package org.netbeans.api.nbfx.nodes;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
@@ -56,7 +58,8 @@ public final class SimpleChildrenModel implements ChildrenModel {
 
     /**
      * Replaces the children and notifies listeners when the list changed. The input is copied and
-     * must contain no {@code null} nodes.
+     * must contain no {@code null} nodes and no duplicate child ids; a duplicate fails before the
+     * snapshot changes.
      *
      * @param children the new children in display order
      */
@@ -90,8 +93,14 @@ public final class SimpleChildrenModel implements ChildrenModel {
     private static List<NodeModel> copy(List<NodeModel> children) {
         Objects.requireNonNull(children, "children");
         List<NodeModel> copy = new ArrayList<>(children.size());
+        Set<String> ids = new HashSet<>();
         for (NodeModel child : children) {
-            copy.add(Objects.requireNonNull(child, "child"));
+            NodeModel node = Objects.requireNonNull(child, "child");
+            String id = Objects.requireNonNull(node.id(), "child id");
+            if (!ids.add(id)) {
+                throw new IllegalArgumentException("duplicate child id: " + id);
+            }
+            copy.add(node);
         }
         return List.copyOf(copy);
     }
